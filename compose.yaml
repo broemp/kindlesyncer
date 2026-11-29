@@ -1,0 +1,59 @@
+name: kindlesyncer
+
+services:
+  kindlesyncer:
+    # Prebuilt accepted scratch image only. Build outside the Compose-only folder.
+    image: kindlesyncer:local
+    pull_policy: never
+    user: "10001:10001"
+    # No host networking, ports, relay, or automatic Traefik Docker discovery.
+    networks:
+      traefik:
+        aliases:
+          - kindlesyncer-private-backend
+    env_file:
+      - path: /mnt/apps/v2/state/kindlesyncer/admin.env
+        required: true
+        format: raw
+    environment:
+      KINDLESYNCER_MASTER_KEY_FILE: /run/secrets/master.key
+      KINDLESYNCER_PUBLIC_ORIGIN: https://kindlesyncer.broe.me
+    volumes:
+      - type: bind
+        source: /mnt/apps/v2/state/kindlesyncer/data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/apps/v2/state/kindlesyncer/secrets/master.key
+        target: /run/secrets/master.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/apps/v2/state/kindlesyncer/config/config.json
+        target: /etc/kindlesyncer/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      traefik.enable: "false"
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  traefik:
+    external: true
+    name: traefik

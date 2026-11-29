@@ -1,0 +1,32 @@
+"use strict";
+// Exercise the actual browser helper without requiring a browser or dependencies.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+const source = fs.readFileSync(path.join(__dirname, "assets/app.js"), "utf8");
+const match = source.match(/  function pollStatusText\(status\) \{[\s\S]*?\n  \}/);
+assert.ok(match, "pollStatusText helper exists");
+const pollStatusText = vm.runInNewContext(`(${match[0].trim()})`);
+assert.equal(pollStatusText({ poller_alive: true, polling: false }), "Observing on schedule.");
+assert.equal(pollStatusText({ poller_alive: true, polling: true }), "Checking providers.");
+assert.equal(pollStatusText({ poller_alive: false, polling: false }), "Poller is not running.");
+assert.equal(pollStatusText({ poller_alive: false, polling: true }), "Poller is not running.");
+assert.equal(pollStatusText({ poller_alive: true, polling: true, last_poll_error: "offline" }), "Polling error: offline");
+
+const savedTextMatch = source.match(/const registrationSavedText = ("[^"]*");/);
+const registrationMatch = source.match(/  function registrationStatusText\(status\) \{[\s\S]*?\n  \}/);
+assert.ok(savedTextMatch && registrationMatch, "shared registration copy and status helper exist");
+const registrationSavedText = JSON.parse(savedTextMatch[1]);
+assert.equal(registrationSavedText, "Device credentials saved. Native progress reading is not implemented. Cloud Reader is separate and is not connected by registration.");
+const registrationStatusText = vm.runInNewContext(`(${registrationMatch[0].trim()})`, { registrationSavedText });
+assert.equal(registrationStatusText({ state: "registered_unverified", message: "Legacy progress access not yet verified." }), registrationSavedText + " Local deletion does not revoke the Amazon device.");
+assert.equal(registrationStatusText({ state: "not_registered", available: true }), "Experimental registration available. Native progress reading is not implemented. Cloud Reader is separate.");
+assert.equal(registrationStatusText({ available: false }), "Native registration is not currently available.");
+assert.equal(registrationStatusText({ state: "registered_unverified", marketplace: "de" }), registrationSavedText + " Amazon.de (Germany). Local deletion does not revoke the Amazon device.");
+assert.equal(registrationStatusText({ state: "registered_unverified", marketplace: "us" }), registrationSavedText + " Amazon.com (US). Local deletion does not revoke the Amazon device.");
+assert.ok(!registrationStatusText({ state: "registered_unverified", marketplace: "unsafe-unknown-profile" }).includes("unsafe-unknown-profile"));
+assert.equal(registrationStatusText({ message: "No native credentials saved." }), "No native credentials saved.");
+assert.ok(source.includes('text("registration-feedback", registrationSavedText)'), "completion feedback uses the same explicit limitation");
+assert.ok(!source.includes("Registered — progress access not yet verified"), "old ambiguous registration copy is absent");
+require("./registration_test.js");

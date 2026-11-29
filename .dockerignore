@@ -1,0 +1,27 @@
+# Allow only the application build inputs; never send deployment state/secrets.
+**
+!Dockerfile
+!.dockerignore
+!go.mod
+!go.sum
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!deploy/
+!deploy/config.json
+**/*_test.go
+**/.env
+**/.env.*
+**/.git
+**/.git/**
+**/bin
+**/bin/**
+**/state
+**/state/**
+**/secrets
+**/secrets/**
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.credentials
+**/master.key

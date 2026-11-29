@@ -1,0 +1,22 @@
+.env
+.env.*
+!.env.example
+config.local.json
+state/
+bin/
+/kindlesyncer
+*.sqlite3
+*.sqlite3-*
+*.credentials
+secrets/
+data/
+
+# Local credentials, private state, and runtime artifacts.
+admin.env
+master.key
+vault/
+*.db
+*.db-*
+*.log
+__pycache__/
+*.pyc

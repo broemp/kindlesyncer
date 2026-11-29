@@ -1,0 +1,15 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "database": "observer.sqlite3",
+  "interval_seconds": 300,
+  "api_token_env": "KINDLESYNCER_API_TOKEN",
+  "amazon_cookie_env": "KINDLESYNCER_AMAZON_COOKIE",
+  "amazon_token_env": "KINDLESYNCER_AMAZON_TOKEN",
+  "kosync_url_env": "KINDLESYNCER_KOSYNC_URL",
+  "kosync_user_env": "KINDLESYNCER_KOSYNC_USER",
+  "kosync_key_env": "KINDLESYNCER_KOSYNC_KEY",
+  "books": [
+    {"id": "my-book", "asin": "B000000000", "kosync_document": "EXAMPLE_DOCUMENT_ID"}
+  ]
+}

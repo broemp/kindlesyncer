@@ -1,0 +1,18 @@
+# Add ONLY these two entries to the existing watched dynamic.yml; no static edits.
+# This fragment is NOT a replacement for the shared dynamic configuration.
+http:
+  routers:
+    kindlesyncer-local:
+      entryPoints:
+        - https
+      rule: Host(`kindlesyncer.broe.me`)
+      service: kindlesyncer-local
+      middlewares:
+        - local-ipwhitelist@file
+      tls: {}
+  services:
+    kindlesyncer-local:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://kindlesyncer-private-backend:18080
