@@ -1,6 +1,6 @@
 # CI and GHCR publishing
 
-`.github/workflows/ci.yml` is a workflow definition, not evidence of a GitHub run. This working directory has no Git repository or configured remote; the workflow will only run after the project is placed in a GitHub repository and the files are pushed. No GitHub run, image publication, or deployment has been performed by adding it.
+`.github/workflows/ci.yml` is a workflow definition, not evidence of a GitHub run. The project is now a Git repository with origin https://github.com/broemp/kindlesyncer, pushed on main. Eligible pushes can trigger the workflow. GitHub run results and image publication remain unconfirmed at the initial push handoff; check Actions and GHCR rather than treating the push as successful CI or publication. Artemis deployment was separately performed using locally built images.
 
 ## Checks and event safety
 

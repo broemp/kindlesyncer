@@ -18,13 +18,13 @@ Build a small server that bridges Amazon Kindle reading progress and a KOReader-
 
 ## Prior accepted minimal-image/local-routing milestone
 
-**Scratch image and local Traefik deployment complete:** https://kindlesyncer.broe.me (use local DNS10.0.0.200 →10.0.0.2). One application healthy, relay removed; public/external entrypoint404 verified. Current app image10,919,104 bytes (~44% smaller than the original). GitHub Actions definition is implemented, reviewed and actionlint-clean, but no repository/remote is configured here, so no workflow run or publication is claimed.
+**Scratch image and local Traefik deployment complete:** https://kindlesyncer.broe.me (use local DNS10.0.0.200 →10.0.0.2). One application healthy, relay removed; public/external entrypoint404 verified. Current app image10,919,104 bytes (~44% smaller than the original). Source is now committed and pushed to https://github.com/broemp/kindlesyncer on main; origin is configured. GitHub Actions definition is reviewed and actionlint-clean. GitHub-hosted check results and GHCR publication are not yet confirmed; no manual workflow/release was triggered.
 
 | ID | Work | Executor | Status |
 | --- | --- | --- | --- |
 | C1 | Current Artemis verification and local-only Traefik route | artemis-discovery | Complete; trusted HTTPS/auth/CSRF/private route and public404 verified |
 | C2 | FROM scratch runtime and in-binary healthcheck | scratch-runtime | Complete; static amd64/arm64 builds and health smoke passed |
-| C3 | GitHub Actions tests, build and GHCR publishing | github-image-pipeline | Defined, SHA-pinned, reviewed and actionlint passed; no GitHub run/publication without repo |
+| C3 | GitHub Actions tests, build and GHCR publishing | github-image-pipeline | Defined, SHA-pinned, reviewed, actionlint passed and pushed to GitHub; hosted results/publication unconfirmed |
 | C4 | Explicit trusted HTTPS origin/session integration | proxy-origin-support | Complete; origin/Host/Secure-cookie tests passed, forwarded headers ignored |
 | C5 | Validation, minimal image rebuild/deploy and final docs | Lead + agents | Complete; 61 tests+66 subtests, race/vet/static builds/actionlint and real scratch/TLS/restart acceptance passed |
 

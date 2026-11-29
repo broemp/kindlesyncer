@@ -43,7 +43,7 @@ Production on Artemis uses a **compose-only directory**: `/mnt/apps/v2/services/
 
 The Dockerfile uses a **`FROM scratch`** runtime: one stripped static application binary, HTTPS CA certificates, default config and necessary directories. There is no runtime shell, package manager or separate healthcheck binary. The deployed application image is **10,947,776 bytes (~10.4MiB), about44% smaller** than the previous image. Artemis runs one app container directly behind Traefik; the relay has been removed. Docker health invokes `kindlesyncer --healthcheck-url http://127.0.0.1:18080/health` without credentials.
 
-The GitHub workflow tests the app and smoke-tests the amd64 image before publishing a `linux/amd64` + `linux/arm64` image to GHCR. PRs cannot publish; eligible default-branch pushes and version tags can. The workflow is defined and linted, but cannot run here until this checkout is connected/pushed to the intended GitHub repository. See [CI.md](docs/CI.md).
+The GitHub workflow tests the app and smoke-tests the amd64 image before publishing a `linux/amd64` + `linux/arm64` image to GHCR. PRs cannot publish; eligible default-branch pushes and version tags can. The workflow is defined and linted, and the project is now pushed to https://github.com/broemp/kindlesyncer on main. GitHub-hosted check results and GHCR publication must be verified in Actions; a push alone is not evidence that either passed. See [CI.md](docs/CI.md).
 
 ## Run the observer
 
