@@ -35,6 +35,10 @@ type HTTPOptions struct {
 	Clock        func() time.Time
 	Registration RegistrationClient
 	PublicOrigin string
+	// OIDC disables every legacy login/bearer path. Sessions are created only by OIDCHandler.
+	OIDC        bool
+	Mappings    func() []config.BookMapping
+	SetMappings func([]config.BookMapping) error
 }
 type Handler struct {
 	manager           *Manager
@@ -49,7 +53,7 @@ type Handler struct {
 }
 
 func NewHandler(token string, m *Manager, opts HTTPOptions) (*Handler, error) {
-	if token == "" {
+	if token == "" && !opts.OIDC {
 		return nil, errors.New("invalid API token")
 	}
 	for _, c := range token {
@@ -168,6 +172,9 @@ func (h *Handler) cleanupLocked(now time.Time) {
 }
 func (h *Handler) authentication(r *http.Request) (string, session, bool, bool) {
 	if auth := r.Header.Get("Authorization"); auth != "" {
+		if h.options.OIDC {
+			return "", session{}, false, true
+		}
 		sum := sha256.Sum256([]byte(strings.TrimPrefix(auth, "Bearer ")))
 		ok := strings.HasPrefix(auth, "Bearer ") && subtle.ConstantTimeCompare(sum[:], h.token[:]) == 1
 		return "", session{}, ok, true
@@ -216,7 +223,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		send(w, 200, map[string]bool{"ok": true})
 		return
+	case "/api/auth":
+		if r.Method != "GET" {
+			fail(w, 405, "method not allowed")
+			return
+		}
+		mode := "legacy"
+		login := ""
+		if h.options.OIDC {
+			mode = "oidc"
+			login = "/auth/oidc/login"
+		}
+		send(w, 200, map[string]any{"mode": mode, "login_path": login, "mapping_management": h.options.OIDC || h.options.SetMappings != nil})
+		return
 	case "/api/login":
+		if h.options.OIDC {
+			fail(w, 401, "legacy login disabled")
+			return
+		}
 		if r.Method != "POST" {
 			fail(w, 405, "method not allowed")
 			return
@@ -230,6 +254,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		methods = "GET"
 	case "/api/session":
 		methods = "GET DELETE"
+	case "/api/mappings":
+		methods = "GET PUT"
 	case "/api/connections/amazon", "/api/connections/kosync":
 		methods = "PUT DELETE"
 	case "/api/connections/amazon/test", "/api/connections/kosync/test", "/api/amazon/registration/start", "/api/amazon/registration/complete":
@@ -272,6 +298,36 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.mu.Unlock()
 		http.SetCookie(w, h.sessionCookie(r, "", -1))
 		send(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	if path == "/api/mappings" {
+		if r.Method == "GET" {
+			books := []config.BookMapping{}
+			if h.options.Mappings != nil {
+				books = h.options.Mappings()
+			}
+			send(w, 200, map[string]any{"books": books})
+			return
+		}
+		if h.options.SetMappings == nil {
+			fail(w, 405, "mapping management unavailable")
+			return
+		}
+		var body struct {
+			Books []config.BookMapping `json:"books"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		if config.ValidateMappings(body.Books) != nil {
+			fail(w, 400, "invalid mappings")
+			return
+		}
+		if h.options.SetMappings(body.Books) != nil {
+			fail(w, 503, "mapping persistence unavailable")
+			return
+		}
+		send(w, 200, map[string]any{"books": body.Books})
 		return
 	}
 	if path == "/api/status" || path == "/api/books" {

@@ -42,6 +42,7 @@ type Observer struct {
 	poll           PollFunc
 	db             *sql.DB
 	mu             sync.Mutex
+	opMu           sync.RWMutex // mapping replacements serialize against reads and complete polls
 	polling, alive bool
 	last           *string
 	cancel         context.CancelFunc
@@ -163,6 +164,8 @@ func safePoll(ctx context.Context, p PollFunc, b config.BookMapping) (r map[stri
 	return p(ctx, b)
 }
 func (o *Observer) PollOnce(ctx context.Context) (bool, error) {
+	o.opMu.RLock()
+	defer o.opMu.RUnlock()
 	o.mu.Lock()
 	if o.polling {
 		o.mu.Unlock()
@@ -187,7 +190,7 @@ func (o *Observer) PollOnce(ctx context.Context) (bool, error) {
 			v, ok := result[s]
 			data, e := asciiJSON(v)
 			if !ok || e != nil || len(data) > 65536 {
-				_, err = tx.ExecContext(ctx, `INSERT INTO observations VALUES (?, ?, ?, ?, NULL, NULL, 1, 'observation unavailable') ON CONFLICT(book_id, source) DO UPDATE SET stale=1, error='observation unavailable'`, b.ID, b.ASIN, b.KosyncDocument, s)
+				_, err = tx.ExecContext(ctx, `INSERT INTO observations VALUES (?, ?, ?, ?, NULL, NULL, 1, 'observation unavailable') ON CONFLICT(book_id, source) DO UPDATE SET value=CASE WHEN observations.asin=excluded.asin AND observations.document=excluded.document THEN observations.value ELSE NULL END, observed_at=CASE WHEN observations.asin=excluded.asin AND observations.document=excluded.document THEN observations.observed_at ELSE NULL END, asin=excluded.asin, document=excluded.document, stale=1, error='observation unavailable'`, b.ID, b.ASIN, b.KosyncDocument, s)
 			} else {
 				_, err = tx.ExecContext(ctx, `INSERT INTO observations VALUES (?, ?, ?, ?, ?, ?, 0, NULL) ON CONFLICT(book_id, source) DO UPDATE SET asin=excluded.asin, document=excluded.document, value=excluded.value, observed_at=excluded.observed_at, stale=0, error=NULL`, b.ID, b.ASIN, b.KosyncDocument, s, string(data), time.Now().UTC().Format(time.RFC3339Nano))
 			}
@@ -212,18 +215,27 @@ func (o *Observer) PollOnce(ctx context.Context) (bool, error) {
 	return true, nil
 }
 func (o *Observer) Books(ctx context.Context) ([]Book, error) {
-	rows, err := o.db.QueryContext(ctx, `SELECT book_id, source, value, observed_at, stale, error FROM observations`)
+	o.opMu.RLock()
+	defer o.opMu.RUnlock()
+	rows, err := o.db.QueryContext(ctx, `SELECT book_id, asin, document, source, value, observed_at, stale, error FROM observations`)
 	if err != nil {
 		return nil, storageErr
 	}
 	defer rows.Close()
+	current := map[string]config.BookMapping{}
+	for _, b := range o.cfg.Books {
+		current[b.ID] = b
+	}
 	records := map[string]map[string]Source{}
 	for rows.Next() {
-		var id, s string
+		var id, asin, document, s string
 		var value, at, er sql.NullString
 		var stale bool
-		if rows.Scan(&id, &s, &value, &at, &stale, &er) != nil {
+		if rows.Scan(&id, &asin, &document, &s, &value, &at, &stale, &er) != nil {
 			return nil, storageErr
+		}
+		if b, ok := current[id]; !ok || b.ASIN != asin || b.KosyncDocument != document {
+			continue
 		}
 		x := Source{Stale: stale}
 		if value.Valid {
@@ -262,6 +274,8 @@ func (o *Observer) Books(ctx context.Context) ([]Book, error) {
 	return out, nil
 }
 func (o *Observer) Status() Status {
+	o.opMu.RLock()
+	defer o.opMu.RUnlock()
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	var last *string

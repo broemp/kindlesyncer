@@ -22,6 +22,8 @@ type Factories struct {
 	Amazon func(config.Credentials) (AmazonReader, error)
 	Kosync func(config.Credentials) (KosyncReader, error)
 	Clock  func() time.Time
+	// Shared provider gate bounds actual network reads across tenants.
+	Gate chan struct{}
 }
 type ConnectionStatus struct {
 	State   string `json:"state"`
@@ -260,6 +262,12 @@ func (m *Manager) ReadAmazon(ctx context.Context, asin string) (*amazon.Progress
 	if a == nil || !ok {
 		return nil, ErrUnavailable
 	}
+	if m.factories.Gate != nil {
+		if err := acquire(ctx, m.factories.Gate); err != nil {
+			return nil, err
+		}
+		defer func() { <-m.factories.Gate }()
+	}
 	p, err := a.ReadProgress(ctx, asin)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -285,6 +293,12 @@ func (m *Manager) readKosync(ctx context.Context, document string, test bool) (*
 	m.mu.Unlock()
 	if k == nil || !ok {
 		return nil, ErrUnavailable
+	}
+	if m.factories.Gate != nil {
+		if err := acquire(ctx, m.factories.Gate); err != nil {
+			return nil, err
+		}
+		defer func() { <-m.factories.Gate }()
 	}
 	var p *kosync.Progress
 	var err error

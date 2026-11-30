@@ -6,6 +6,12 @@ User reported the deployed message `experimental registration failed; begin agai
 
 A local failure after an upstream success can leave an Amazon account device registered. Check the Amazon device list before another attempt; do not infer remote failure from a local error. No automatic retry is appropriate.
 
+## Endpoint-specific diagnostic follow-up
+
+A later sanitized completion still showed HTTP400 and upstream_reason=unknown. The current logs cannot recover the discarded historical response or identify its cause. Do not copy/persist user-provided landing URLs, account identifiers or authorization codes into logs, fixtures, reports or Git.
+
+Public reports [ioBroker.alexa2#1380](https://github.com/Apollon77/ioBroker.alexa2/issues/1380) and [alexa-cookie#190](https://github.com/Apollon77/alexa-cookie/issues/190) document exact `InvalidToken` at `response.error.code` for `/auth/register`. These concern Alexa clients and are not an official error taxonomy or a diagnosis of this app's400. The independently validated and deployed narrow extension adds only that exact path/value as the fixed local reason `amazon_invalid_token`; other paths/values/conflicts remain unknown. No upstream free-text message or body is retained. The public guidance remains generic—this label does not by itself establish expiry, reuse or verifier mismatch. No profile/header substitution or automated account retry is justified by these reports.
+
 ## Follow-up: actual HTTP400 and German account
 
 After safe logging deployment, bounded read-only production logs showed registration_start/registration_started/http_status=200/upstream_status=0, then registration_complete/registration_upstream_rejected/http_status=502/upstream_status=400. Amazon returned400; the502 is local mapping. No response body or user authorization material was retrieved. The user confirmed Amazon **.de** and a **fresh Start registration** attempt. The deployed implementation at that point was US-only, so German support was a real missing capability and region/profile incompatibility was plausible, but400 alone did not prove it. The coherent German candidate below was subsequently resolved from pinned source; its implementation subsequently passed independent93 top-level+227 subtests/race/vet/JS review and was deployed with full state-preservation/restart/HTTPS acceptance. No live German registration was performed, and the400 cause remains unknown. Do not change PKCE, DER handling or mix arbitrary marketplace constants to guess at the cause. No automatic retry or live account action.

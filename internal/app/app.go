@@ -89,12 +89,13 @@ func PollingCallback(a AmazonReader, k KosyncReader, clock func() time.Time) obs
 
 // Dependencies permits offline composition; nil fields select production defaults.
 type Dependencies struct {
-	LookupEnv     func(string) (string, bool)
-	LoadConfig    func(string) (config.Config, error)
-	AmazonFactory func(config.Credentials) (AmazonReader, error)
-	KosyncFactory func(config.Credentials) (KosyncReader, error)
-	Clock         func() time.Time
-	Registration  connect.RegistrationClient
+	LookupEnv      func(string) (string, bool)
+	LoadConfig     func(string) (config.Config, error)
+	AmazonFactory  func(config.Credentials) (AmazonReader, error)
+	KosyncFactory  func(config.Credentials) (KosyncReader, error)
+	Clock          func() time.Time
+	Registration   connect.RegistrationClient
+	OIDCHTTPClient *http.Client // controlled TLS IdP fixtures; nil uses system roots
 	// Listen overrides listener creation for offline testing. NewServer still
 	// validates the configured address before this hook is called.
 	Listen func(network, address string) (net.Listener, error)
@@ -104,6 +105,9 @@ type Dependencies struct {
 func Run(ctx context.Context, cfg config.Config, creds config.Credentials, once bool, deps Dependencies) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if creds.Auth.Mode == "oidc" {
+		return runOIDC(ctx, cfg, creds, once, deps)
 	}
 	// As in the Python application, protect newly created SQLite sidecars as well.
 	syscall.Umask(0077)

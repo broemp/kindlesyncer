@@ -42,10 +42,12 @@ func TestLoad(t *testing.T) {
 		t.Fatal("missing credentials")
 	}
 	creds, e := c.Credentials(func(name string) (string, bool) {
-		if name == "KINDLESYNCER_PUBLIC_ORIGIN" {
+		switch name {
+		case "A", "B", "C", "D", "E", "F", "KINDLESYNCER_MASTER_KEY_FILE":
+			return "secret", true
+		default:
 			return "", false
 		}
-		return "secret", true
 	})
 	if e != nil || creds.APIToken != "secret" {
 		t.Fatal(e)

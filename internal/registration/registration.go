@@ -361,9 +361,13 @@ func classifyUpstreamReason(r io.Reader) UpstreamReason {
 	if !ok {
 		return ReasonUnknown
 	}
-	var candidates []json.RawMessage
+	type candidate struct {
+		raw               json.RawMessage
+		responseErrorCode bool
+	}
+	var candidates []candidate
 	if v, exists := root["error_code"]; exists {
-		candidates = append(candidates, v)
+		candidates = append(candidates, candidate{raw: v})
 	}
 	if v, exists := root["error"]; exists {
 		if len(v) > 0 && v[0] == '{' {
@@ -372,10 +376,10 @@ func classifyUpstreamReason(r io.Reader) UpstreamReason {
 				return ReasonUnknown
 			}
 			if c, exists := m["code"]; exists {
-				candidates = append(candidates, c)
+				candidates = append(candidates, candidate{raw: c})
 			}
 		} else {
-			candidates = append(candidates, v)
+			candidates = append(candidates, candidate{raw: v})
 		}
 	}
 	if v, exists := root["response"]; exists && len(v) > 0 && v[0] == '{' {
@@ -389,17 +393,20 @@ func classifyUpstreamReason(r io.Reader) UpstreamReason {
 				return ReasonUnknown
 			}
 			if c, exists := n["code"]; exists {
-				candidates = append(candidates, c)
+				candidates = append(candidates, candidate{raw: c, responseErrorCode: true})
 			}
 		}
 	}
 	reason := ReasonUnknown
-	for _, raw := range candidates {
+	for _, c := range candidates {
 		var value string
-		if json.Unmarshal(raw, &value) != nil {
+		if json.Unmarshal(c.raw, &value) != nil {
 			return ReasonUnknown
 		}
-		next := safeReason(UpstreamReason(value))
+		next := oauthReason(UpstreamReason(value))
+		if c.responseErrorCode && value == "InvalidToken" {
+			next = ReasonAmazonInvalidToken
+		}
 		if next == ReasonUnknown || (reason != ReasonUnknown && reason != next) {
 			return ReasonUnknown
 		}

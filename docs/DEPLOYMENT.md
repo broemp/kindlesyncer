@@ -34,18 +34,26 @@ Standalone defaults remain loopback-only. Production explicitly sets `host: 0.0.
 
 State/config parent directories are0700; admin.env is0600, owned by broemp. Entire data/secrets trees retain0700 and UID/GID10001. The master key remains exactly32 raw bytes,0600, UID/GID10001. Config is nonsecret0644. The inactive relay config was moved into private maintenance material, not left mounted or active.
 
-## Accepted image and runtime
+## OIDC candidate verification (not deployed)
+
+The optional OIDC/per-user candidate was independently built off-folder as `kindlesyncer:oidc-validation-zkpkb7sy`, image `sha256:474ec56d8d84884ca2ecc4b1173079291ec5f693a5c9f331a096750dddfc5809`,12,229,800 bytes. All31 transferred production inputs matched receipts (manifest `0c962bd01f6409ec8582063f8acb163fd35094466896e51868f6bf4a83112099`). Refreshed builder and binary are Go1.27.4; scratch export confirmed static amd64, CA roots and no shell/package manager. A disposable network-none/nonroot/read-only/tmpfs-only container with a dummy admin token passed legacy health checks; all temporary containers and the exact verified context were removed. No live OIDC/provider account or production state was used. Evidence is private under maintenance/kindlesyncer/oidc-image-verification.zKpKb7sY.
+
+Production at that read-only check was a newer image `sha256:edf602b0f7d8247fe04412b74a3869c583edb135f205c3af62f9750d13125115`, not promoted by this feature work. Its container/image/start time/restart count/active tag stayed unchanged. The older accepted identity below is historical, not a claim about the current live image. This work has not switched authentication mode or configured Authelia. Real issuer/client/private-secret settings, explicit legacy ownership and final source acceptance precede activation; see AUTHENTICATION.md.
+
+## Prior accepted deployment identity (historical)
 
 - Image: `kindlesyncer:local`
-- Image ID: `sha256:99227e4d9bf98945e034747b7bbff3a1099ab781180635e0339cd305517130d3`
+- Image ID: `sha256:204a8e659c425c7b49520681e83f94efd5da949f9938f09180bef6b9f6f650d2`
 - Size: **10,947,776 bytes**, approximately10.4MiB
-- Production-input manifest SHA-256: `65830e638e3599a73a8b2fb190d53013b48a44349af98b9ba64a184058ed811f`
-- Container ID: `d1105774be1fdf3b96b2e4d2a0d6159f93877d3350af78a1fbf889674805b395`
+- Production-input manifest SHA-256: `6e364f3ecd754bea5f1ba24b0ec7dcbacfdd64f820b148874398d385224a7d1e`
+- Container ID: `a1fbe5360b931681ac058692919d26e7a6b06682cf303fd2aa46c119bacffb3a`
 - Network/alias: `traefik` / `kindlesyncer-private-backend`
 
 Scratch export confirmed static amd64 binary, CA bundle, no shell/wget/package manager. UID/GID10001, read-only root, bounded tmpfs, dropped capabilities, no-new-privileges and private mounts remain in place. Healthcheck invokes `/usr/local/bin/kindlesyncer --healthcheck-url http://127.0.0.1:18080/health` without credentials. Builds occur only in private off-folder temporary staging; the manifest-verified25-file regional build directory and inspection containers were removed after acceptance.
 
 ## Actual acceptance
+
+The latest endpoint-specific diagnostic extension passed independent98 top-level+254 subtests, full race/vet/build and20 focused repetitions. It adds only exact InvalidToken at response.error.code as local amazon_invalid_token, without an expiry diagnosis. All69 accepted inputs/25 production transfer files matched; image-only deployment and restart passed HTTPS/assets/login/session/CSRF/logout/public404/internalhealth checks. One app/no relay/no published ports and compose-only root remain. Opaque persistent contents+metadata, vault, Compose/config/route/network unchanged; no provider or registration requests. Exact verified staging cleanup passed. Current rollback tag is kindlesyncer:rollback-pre-private-reason. Private evidence: `/mnt/apps/v2/maintenance/kindlesyncer/private-reason.ctvISGVi/`. This is diagnostic coverage, not a confirmed fix or explanation of earlier400.
 
 The latest diagnostics-only image was rebuilt from the corrected independently accepted snapshot (97 top-level+237 subtests, race/vet/static build/20 repetitions and global duplicate-key/depth probes). All69 accepted inputs and25 transferred production files matched manifests; the rejected stale image was never promoted and was removed after exact ownership checks. Actual HTTPS/assets/auth/session/CSRF/logout/public404, one-container/no-relay/no-ports and restart persistence passed. Whole protected-state contents/metadata and Compose/config/route/network stayed unchanged, including no vault rewrite. Both exact25-file temporary contexts were verified then removed. Private evidence: `/mnt/apps/v2/maintenance/kindlesyncer/reason-corrected.5l6ZwdEj/`. Immediate rollback tag is `kindlesyncer:rollback-pre-reason`, preserving the prior regional image. No real registration/provider requests were made. Only seven exact standard OAuth reason codes may enter logs; private endpoint reasons may remain unknown.
 

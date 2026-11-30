@@ -37,20 +37,39 @@ again after one restart; full persistent contents/metadata were unchanged.
 The classifier bounds non-200, non-redirect JSON reads to16 KiB plus one sentinel
 byte, rejecting over-limit input before classification, with depth128 and
 duplicate-key rejection throughout. Rejected-completion
-logs can include only a closed OAuth `upstream_reason` or `unknown`; raw upstream
-text is never logged. Both application stdout and stderr passed the operational
+logs can include only a closed OAuth reason, the local `amazon_invalid_token`
+enum or `unknown`; raw upstream text is never logged. Both application stdout and stderr passed the operational
 secret/schema scan. No registration/provider calls were issued. The classifier
 cannot recover the old response; private-endpoint codes may yield `unknown`, so
 neither the previous400's cause nor DE acceptance is established.
 
 Current image ID/size,25-file manifest and container ID are in deploy/README.md.
+The latest endpoint-specific extension is also deployed after acceptance
+`result:webui-validation#9` (98 top-level tests,254 subtests, race/vet/build,
+20 repeated package-test runs and focused review). Only exact decoded
+`InvalidToken` at `response.error.code` maps to local `amazon_invalid_token`;
+variants/other paths/conflicts remain `unknown`. Public guidance is unchanged;
+this is not an expired-token diagnosis or evidence of the user's failure cause.
+No protocol, profile, vault, UI, dependency or topology/config change was made.
+
 The current private transaction is
-`/mnt/apps/v2/maintenance/kindlesyncer/reason-corrected.5l6ZwdEj/`:
+`/mnt/apps/v2/maintenance/kindlesyncer/private-reason.ctvISGVi/`:
 `acceptance.json`, mode0600 secret-free `update.log`, `update.py`, source/validator
-manifests, source archive and build log. `kindlesyncer:rollback-pre-reason` retains
-the previous US/DE direct-bridge image. Both corrected and rejected temporary
-build contexts were removed only after verifying their separate exact25-file
-manifests. The rejected image was removed by exact ID after confirming its only
+manifests, source archive and build log. The fresh25-file build matched
+`/tmp/kindlesyncer-private-reason-validation.zns6yK/before.sha256` and transferred
+receipt hashes. Scratch create/export passed and its stopped inspection container
+was removed. HTTPS/assets/auth/session/CSRF/logout/public404 and opaque persistent
+contents/metadata equality passed after update and again after one restart;
+Compose/config/shared route/network were unchanged and no vault was rewritten.
+No provider/registration/account actions were issued. The previous response cannot
+be recovered and DE acceptance remains unestablished.
+
+`kindlesyncer:rollback-pre-private-reason` retains the previous corrected-classifier
+image. Current `build-private-reason.XGCaqcpB` was removed only after acceptance
+and exact25-file hash/name/directory verification. Earlier corrected-classifier
+evidence remains at maintenance `reason-corrected.5l6ZwdEj/`; both its corrected
+and rejected temporary build contexts were previously removed only after verifying
+their separate exact25-file manifests. The rejected image was removed by exact ID after confirming its only
 expected tag and absence of other digest references/container users. Its rejection
 evidence remains at maintenance `reason-update.8m2ZZ4ZX/`; earlier US/DE evidence
 remains at `regional-update.9ea9jo8q/`.
@@ -207,7 +226,7 @@ also completed runtime and restart acceptance; only its verified exact temporary
 ## Failure recovery: image-only update versus historical network cutover
 
 For the current diagnostics-only update, the retained
-`kindlesyncer:rollback-pre-reason` image already supports the unchanged bridge
+`kindlesyncer:rollback-pre-private-reason` image supports the unchanged bridge
 config/Compose/route. The operational script stops the app and restores only the
 previous image tag if acceptance fails, then starts only this service using
 no-build/pull-never and checks health. It does not replace config, Compose, route,

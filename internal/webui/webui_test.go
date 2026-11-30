@@ -29,6 +29,27 @@ func TestHandler(t *testing.T) {
 		})
 	}
 }
+
+// Verify the served embed is the new UI, not just a nonempty static asset.
+func TestAuthAndMappingsEmbedded(t *testing.T) {
+	for path, fragments := range map[string][]string{
+		"/":               {`id="login-form" hidden`, `id="sso-login" type="button" hidden`, `id="identity-subject"`, `id="mapping-form"`, `id="mapping-save"`, `id="mappings-current"`, `id="registration-consent" type="checkbox" required`},
+		"/assets/app.js":  {`"/api/auth"`, `data.login_path === "/auth/oidc/login"`, `class StaleRequest`, `function boundary()`, `function syncSession()`, `"/api/mappings"`, `mappingUncertain = true`, `init.headers["X-CSRF-Token"] = token`, `init.headers.Origin = window.location.origin`},
+		"/assets/app.css": {`.identity-panel`, `.mapping-row`, `overflow-wrap:anywhere`, `:focus-visible`},
+	} {
+		w := httptest.NewRecorder()
+		Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s status: %d", path, w.Code)
+		}
+		for _, fragment := range fragments {
+			if !strings.Contains(w.Body.String(), fragment) {
+				t.Errorf("%s missing embedded UI contract %q", path, fragment)
+			}
+		}
+	}
+}
+
 func TestMethods(t *testing.T) {
 	for _, method := range []string{http.MethodHead, http.MethodPost} {
 		w := httptest.NewRecorder()

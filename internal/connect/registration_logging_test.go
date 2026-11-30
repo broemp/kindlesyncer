@@ -70,6 +70,12 @@ func TestRegistrationLoggerAllowlistsAndBounds(t *testing.T) {
 	logRegistrationOutcome(registrationComplete, string(registration.CodeUpstreamRejected), 502, 400, "invalid_grant")
 	assertRegistrationLogs(t, logs, "event=registration_complete code=registration_upstream_rejected http_status=502 upstream_status=400 upstream_reason=invalid_grant")
 	logs.Reset()
+	logRegistrationOutcome(registrationComplete, string(registration.CodeUpstreamRejected), 502, 400, registration.ReasonAmazonInvalidToken)
+	assertRegistrationLogs(t, logs, "event=registration_complete code=registration_upstream_rejected http_status=502 upstream_status=400 upstream_reason=amazon_invalid_token")
+	logs.Reset()
+	logRegistrationOutcome(registrationComplete, string(registration.CodeUpstreamRejected), 502, 400, "InvalidToken")
+	assertRegistrationLogs(t, logs, "event=registration_complete code=registration_upstream_rejected http_status=502 upstream_status=400 upstream_reason=unknown")
+	logs.Reset()
 	logRegistrationOutcome(registrationEvent(255), registrationSecret, 200, 200)
 	assertRegistrationLogs(t, logs)
 }

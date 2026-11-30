@@ -53,6 +53,7 @@ func TestRegistrationDiagnosticHTTPResponses(t *testing.T) {
 		{name: "timeout", err: registrationTimeout{}, status: 504, code: registration.CodeTimeout},
 		{name: "cancel", err: fmt.Errorf("%s: %w", registrationSecret, context.Canceled), status: 408, code: registration.CodeCanceled},
 		{name: "redirect", upstream: 302, body: registrationSecret, status: 502, code: registration.CodeRedirect},
+		{name: "reported private code", upstream: 400, body: `{"response":{"error":{"code":"InvalidToken","message":"` + registrationSecret + `"}}}`, status: 502, code: registration.CodeUpstreamRejected},
 		{name: "reported standard code", upstream: 400, body: `{"response":{"error":{"code":"invalid_grant","message":"` + registrationSecret + `"}}}`, status: 502, code: registration.CodeUpstreamRejected},
 		{name: "HTTP rejection", upstream: 403, body: `{"code":"` + registrationSecret + `","message":"` + registrationSecret + `"}`, status: 502, code: registration.CodeUpstreamRejected},
 		{name: "ambiguous HTTP error", upstream: 503, body: `{"code":"` + registrationSecret + `","message":"` + registrationSecret + `"}`, status: 502, code: registration.CodeUpstreamRejected},
@@ -125,6 +126,8 @@ func TestRegistrationDiagnosticHTTPResponses(t *testing.T) {
 				reason := "unknown"
 				if tc.name == "reported standard code" {
 					reason = "invalid_grant"
+				} else if tc.name == "reported private code" {
+					reason = "amazon_invalid_token"
 				}
 				completionLog += " upstream_reason=" + reason
 			}

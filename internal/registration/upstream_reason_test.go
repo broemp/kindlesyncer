@@ -41,6 +41,46 @@ func TestUpstreamReasonClassifier(t *testing.T) {
 	}
 }
 
+func TestAmazonInvalidTokenReason(t *testing.T) {
+	cases := []struct {
+		name, body string
+		want       UpstreamReason
+	}{
+		{"exact", `{"response":{"error":{"code":"InvalidToken","message":"credential-secret"}}}`, ReasonAmazonInvalidToken},
+		{"root string", `{"error":"InvalidToken"}`, ReasonUnknown},
+		{"root object", `{"error":{"code":"InvalidToken"}}`, ReasonUnknown},
+		{"root error code", `{"error_code":"InvalidToken"}`, ReasonUnknown},
+		{"other path", `{"other":{"response":{"error":{"code":"InvalidToken"}}}}`, ReasonUnknown},
+		{"case", `{"response":{"error":{"code":"invalidtoken"}}}`, ReasonUnknown},
+		{"space", `{"response":{"error":{"code":" InvalidToken"}}}`, ReasonUnknown},
+		{"prefix", `{"response":{"error":{"code":"xInvalidToken"}}}`, ReasonUnknown},
+		{"suffix", `{"response":{"error":{"code":"InvalidTokenx"}}}`, ReasonUnknown},
+		{"newline", `{"response":{"error":{"code":"InvalidToken\n"}}}`, ReasonUnknown},
+		{"secret", `{"response":{"error":{"code":"credential-secret"}}}`, ReasonUnknown},
+		{"local label not upstream", `{"response":{"error":{"code":"amazon_invalid_token"}}}`, ReasonUnknown},
+		{"mixed oauth", `{"error":"invalid_grant","response":{"error":{"code":"InvalidToken"}}}`, ReasonUnknown},
+		{"mixed unknown", `{"error_code":"credential-secret","response":{"error":{"code":"InvalidToken"}}}`, ReasonUnknown},
+		{"duplicate", `{"response":{"error":{"code":"InvalidToken","code":"InvalidToken"}}}`, ReasonUnknown},
+		{"ignored duplicate", `{"response":{"error":{"code":"InvalidToken"}},"extra":{"x":1,"x":2}}`, ReasonUnknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := New(doerFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			}))
+			tx, _, err := client.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = client.Complete(context.Background(), tx, landing)
+			d := PublicError(err)
+			if d.Code() != CodeUpstreamRejected || d.HTTPStatus() != 502 || d.UpstreamHTTPStatus() != 400 || d.UpstreamReason() != tc.want || strings.Contains(d.Error(), "credential-secret") || !strings.Contains(d.Error(), "check Amazon account device management") {
+				t.Fatal("incorrect or unsafe diagnostic")
+			}
+		})
+	}
+}
+
 func TestUpstreamReasonGlobalDuplicateKeys(t *testing.T) {
 	cases := []struct {
 		name, body string
@@ -90,7 +130,7 @@ func TestNon200ReasonReadFailurePreservesStatus(t *testing.T) {
 }
 
 func TestReasonPublicErrorSanitizes(t *testing.T) {
-	for _, reason := range []UpstreamReason{"invalid_grant", "credential-secret"} {
+	for _, reason := range []UpstreamReason{"invalid_grant", ReasonAmazonInvalidToken, "InvalidToken", "credential-secret"} {
 		err := PublicError(fmt.Errorf("credential-secret: %w", &Error{code: CodeUpstreamRejected, upstreamStatus: 400, upstreamReason: reason}))
 		if err.UpstreamReason() != safeReason(reason) || err.UpstreamHTTPStatus() != 400 || err.Code() != CodeUpstreamRejected || strings.Contains(err.Error(), "credential-secret") {
 			t.Fatal("unsafe public error")

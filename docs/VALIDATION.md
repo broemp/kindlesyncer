@@ -1,5 +1,23 @@
 # Validation evidence
 
+## Optional OIDC / per-user workspaces
+
+Fresh independent execution passed **116 top-level tests +290 subtests** in normal and race suites, eight tested packages/two without tests, vet, module verification, static stripped amd64+arm64 builds and all UI handler/syntax tests. MVS resolves go-oidc/v3v3.16.0, oauth2v0.30.0 and patched go-jose/v4v4.1.9. Existing current govulncheck results were reused against identical module hashes: no Linux reachable/imported-package finding; one pre-existing Windows-only x/sys module finding is documented, not presented as a Linux issue.
+
+Real independent Chromium exercised the actual TLS backend/mock IdP on cross-site localhost/127.0.0.1 origins. Three signed A→B→A callbacks carried the Lax flow cookie and withheld the Strict app cookie; mock token endpoints checked PKCE and client authentication, rotation revoked the old session with401, mappings stayed isolated/persisted and logout cleared data/storage. Extended real-engine fixtures passed mapping invalid/empty/503→GET reconciliation with no automatic retry, stale A success/401/503 after B revalidation, malicious identity-as-text,320px layout, keyboard/focus, legacy login and fail-closed metadata. Revalidation events in that extended fixture are synthetic; actual OIDC navigation in the TLS fixture is browser-driven. Neither is live Authelia acceptance.
+
+All83 selected source/module/UI/CI/Docker/deploy inputs stayed unchanged during independent execution. A trailing blank CSS line caused the initial diff hygiene failure; the parent removed only that blank line and git diff --check then passed. The isolated build reverified every accepted input and reconstructed the old CSS hash to prove the sole EOF-only change. Focused independent backend/UI source review subsequently CLOSED with no confirmed blockers; it is scoped feedback, not a comprehensive security guarantee. A preliminary redirect concern was disproved by existing HTTPS redirect validation and was not treated as a source defect.
+
+Because the local Docker daemon was unavailable, an eligible executor built on Artemis in a private off-folder context, without touching production. All31 production receipt hashes matched; actual builder and binary Go1.27.4. Candidate image474ec56d8d84884ca2ecc4b1173079291ec5f693a5c9f331a096750dddfc5809 is12,229,800 bytes, scratch/static with CA roots and no shell/package manager. A network-none dummy-token/nonroot/read-only/tmpfs-only legacy container passed bounded health checks; all temporary containers/context were removed. This is not an OIDC-enabled production smoke. actionlint was unavailable and not claimed as rerun.
+
+Production authentication, Authelia configuration, provider accounts, actual state and Git push were untouched by this feature work. Actual issuer/client/private secret and explicit legacy ownership remain activation prerequisites; first login never inherits legacy credentials. Evidence: /tmp/kindlesyncer-independent-validation/SUMMARY.md and private Artemis maintenance/kindlesyncer/oidc-image-verification.zKpKb7sY. See AUTHENTICATION.md for configuration and limitations.
+
+## Endpoint-specific InvalidToken extension
+
+Independent98 top-level+254 subtests, full race/vet/format/static build and20 focused repetitions passed. Only exact InvalidToken at response.error.code maps to amazon_invalid_token. Wrong paths/case/whitespace/variants/conflicts fail closed; raw upstream text/value cannot cross typed-error/logging boundaries. Global JSON duplicate/depth/body guards remain intact. Public guidance remains generic, with no expiry diagnosis.
+
+Fresh25-file image build matched all69 accepted inputs. Runtime HTTPS/assets/login/session/CSRF/logout/public404/internalhealth, one app/no relay/no ports and controlled restart passed. Protected opaque state contents+metadata and Compose/config/route/network were unchanged; vault not rewritten. Exact staging cleanup passed. Image204a8e659c425c7b49520681e83f94efd5da949f9938f09180bef6b9f6f650d2,10,947,776 bytes. No provider or registration transactions occurred. This does not establish earlier400 cause or DE live acceptance.
+
 ## Bounded upstream rejection reasons
 
 The non200 diagnostics candidate adds in-memory parsing of at most16KiB, retaining only seven exact standard OAuth error values from fixed schema paths. These are not claimed to be documented private-registration codes; unrecognized reasons remain unknown. Free-text messages/bodies/identifiers are never retained or logged. Numeric upstream status, local category and remote-device warning remain intact even when parsing fails.

@@ -1,52 +1,108 @@
 "use strict";
 (() => {
   const $ = id => document.getElementById(id);
-  let csrf = null, transaction = null, refreshing = false, mutation = false, registrationGeneration = 0;
-  const registrationSavedText = "Device credentials saved. Native progress reading is not implemented. Cloud Reader is separate and is not connected by registration.";
   const show = (id, visible) => { $(id).hidden = !visible; };
   const text = (id, value) => { $(id).textContent = value || ""; };
-  function signedOut(message = "") {
-    csrf = null; clearRegistrationPending(); $("token").value = "";
-    $("cookie").value = ""; $("device-token").value = ""; $("credential").value = "";
-    show("startup", false); show("desk", false); show("login", true); text("login-message", message);
+  let auth = null, csrf = null, generation = 0, transaction = null, registrationGeneration = 0;
+  let refreshing = false, sessionSnapshot = null, mutation = false, mappingDraft = [], mappingsLoaded = false, mappingUncertain = false;
+  const registrationSavedText = "Device credentials saved. Native progress reading is not implemented. Cloud Reader is separate and is not connected by registration.";
+  class StaleRequest extends Error {}
+  function guard(g) { if (g !== generation) throw new StaleRequest(); }
+  function clearRegistrationPending() {
+    registrationGeneration++; transaction = null; $("landing-url").value = "";
+    $("registration-link").removeAttribute("href"); show("registration-step", false);
   }
-  async function api(path, options = {}) {
+  // Every authentication boundary invalidates ALL work and private UI, including failures/finally.
+  function boundary() {
+    generation++; csrf = null; refreshing = false; sessionSnapshot = null; mutation = false;
+    clearRegistrationPending();
+    ["token", "cookie", "device-token", "credential", "url", "username", "asin"].forEach(id => { $(id).value = ""; });
+    $("credential-type").value = "password"; $("registration-marketplace").value = "de";
+    $("registration-consent").checked = false;
+    ["identity-issuer", "identity-subject", "connections-message", "amazon-state", "amazon-message", "amazon-feedback", "kosync-state", "kosync-message", "kosync-feedback", "registration", "registration-feedback", "books-message", "poll-status", "mappings-message", "mappings-current"].forEach(id => text(id, ""));
+    $("identity").open = false; $("books").replaceChildren(); $("mapping-rows").replaceChildren();
+    mappingDraft = []; mappingsLoaded = false; mappingUncertain = false;
+    show("identity", false); show("mappings", false); show("desk", false); show("login", false);
+    setBusy(false);
+    return generation;
+  }
+  function signedOut(message = "") {
+    boundary(); show("startup", false); show("login", !!auth); text("login-message", message);
+  }
+  async function api(path, options = {}, g = generation, token = csrf) {
+    guard(g);
     const init = { credentials: "same-origin", cache: "no-store", ...options, headers: { ...options.headers } };
     if (init.method && init.method !== "GET") {
       init.headers["Content-Type"] = "application/json";
-      if (csrf) init.headers["X-CSRF-Token"] = csrf;
+      init.headers.Origin = window.location.origin;
+      if (token) init.headers["X-CSRF-Token"] = token;
       if (init.body === undefined) init.body = "{}";
     }
-    const response = await fetch(path, init);
-    let data = {}; try { data = await response.json(); } catch (_) { /* allow empty response */ }
+    const response = await fetch(path, init); guard(g);
+    let data = {}; try { data = await response.json(); } catch (_) { /* generic error below */ }
+    guard(g);
     if (!response.ok) {
-      if (response.status === 401 && path !== "/api/login" && path !== "/api/session") signedOut("Your session has ended. Please sign in again.");
-      throw new Error(typeof data.error === "string" ? data.error : "Request failed. Please try again.");
+      if (response.status === 401 && path !== "/api/login" && path !== "/api/auth") {
+        signedOut("Your session has ended. Please sign in again."); throw new StaleRequest();
+      }
+      const error = new Error(typeof data.error === "string" ? data.error : "Request failed. Please try again.");
+      error.status = response.status; throw error;
     }
     return data;
   }
-  async function runMutation(feedback, action) {
-    if (mutation) return;
-    mutation = true;
-    document.querySelectorAll("#desk button, #login button").forEach(b => { b.disabled = true; });
-    text(feedback, "Working…");
-    try { await action(); } catch (e) { text(feedback, e.message || "Request failed."); }
-    finally { mutation = false; document.querySelectorAll("#desk button, #login button").forEach(b => { b.disabled = false; }); }
+  function setBusy(busy) {
+    document.querySelectorAll("#desk button, #desk input, #desk textarea, #desk select, #login button").forEach(node => {
+      if (node.id !== "logout") node.disabled = busy;
+    });
+    $("mapping-save").disabled = busy || !mappingsLoaded || mappingUncertain;
+    $("mapping-add").disabled = busy || !mappingsLoaded || mappingDraft.length >= 100;
   }
-  async function enter(data) {
-    if (!data.csrf_token) throw new Error("Session could not be established.");
-    csrf = data.csrf_token; show("startup", false); show("login", false); show("desk", true); await refresh();
+  async function runMutation(feedback, action, g = generation) {
+    if (mutation) return;
+    mutation = true; setBusy(true); text(feedback, "Working…");
+    try { await action(g); guard(g); }
+    catch (e) { if (g === generation && !(e instanceof StaleRequest)) text(feedback, e.message || "Request failed."); }
+    finally { if (g === generation) { mutation = false; setBusy(false); } }
+  }
+  function validateSession(data) {
+    if (!data || typeof data.csrf_token !== "string" || !data.csrf_token) throw new Error("Session could not be established.");
+    if (data.mode !== undefined && data.mode !== auth.mode) throw new Error("Session mode did not match authentication metadata.");
+    if (auth.mode === "oidc" && (data.mode !== "oidc" || !data.identity || typeof data.identity.issuer !== "string" || !data.identity.issuer || typeof data.identity.subject !== "string" || !data.identity.subject)) throw new Error("Session identity could not be verified.");
+  }
+  function sessionKey(data) {
+    return JSON.stringify([data.csrf_token, auth.mode, data.identity && data.identity.issuer, data.identity && data.identity.subject]);
+  }
+  async function enter(data, g) {
+    guard(g); validateSession(data);
+    csrf = data.csrf_token; sessionSnapshot = sessionKey(data);
+    if (auth.mode === "oidc") {
+      text("identity-issuer", data.identity.issuer); text("identity-subject", data.identity.subject); show("identity", true);
+    }
+    show("startup", false); show("login", false); show("desk", true);
+    show("mappings", auth.mode === "oidc" && auth.mapping_management);
+    await Promise.all([refresh(g), auth.mode === "oidc" && auth.mapping_management ? loadMappings(g) : Promise.resolve()]); guard(g);
   }
   $("login-form").addEventListener("submit", e => {
-    e.preventDefault();
-    runMutation("login-message", async () => {
-      const token = $("token").value; $("token").value = "";
-      await enter(await api("/api/login", { method: "POST", body: JSON.stringify({ token }) }));
-    });
+    e.preventDefault(); if (!auth || auth.mode !== "legacy" || mutation) return;
+    const token = $("token").value, g = boundary(); show("login", true);
+    runMutation("login-message", async g => {
+      const data = await api("/api/login", { method: "POST", body: JSON.stringify({ token }) }, g); guard(g);
+      try { await enter(data, g); guard(g); } catch (e) { guard(g); signedOut("Session could not be established. Please sign in again."); }
+    }, g);
   });
-  $("logout").addEventListener("click", () => runMutation("connections-message", async () => {
-    await api("/api/session", { method: "DELETE" }); signedOut("Signed out.");
-  }));
+  $("sso-login").addEventListener("click", () => {
+    if (!auth || auth.mode !== "oidc") return;
+    boundary(); window.location.assign(auth.login_path);
+  });
+  $("logout").addEventListener("click", () => {
+    const token = csrf; if (!token) return;
+    const g = boundary(); show("login", true);
+    text("login-message", "Signing out…");
+    runMutation("login-message", async g => {
+      await api("/api/session", { method: "DELETE" }, g, token); guard(g);
+      signedOut(auth.mode === "oidc" ? "Signed out locally. Your SSO session is still active; signing in may not ask for credentials. Use your identity provider to end SSO or change accounts." : "Signed out.");
+    }, g);
+  });
   function connection(name, data) {
     const item = data || {};
     text(name + "-state", (item.state || "unknown").replaceAll("_", " "));
@@ -57,22 +113,20 @@
     if (status.state === "registered_unverified") return registrationSavedText + marketplace + " Local deletion does not revoke the Amazon device.";
     return status.message || (status.available ? "Experimental registration available. Native progress reading is not implemented. Cloud Reader is separate." : "Native registration is not currently available.");
   }
-  async function loadConnections() {
+  async function loadConnections(g) {
     try {
-      const data = await api("/api/connections");
+      const data = await api("/api/connections", {}, g); guard(g);
       connection("amazon", data.amazon); connection("kosync", data.kosync);
       const r = data.registration || {};
-      text("registration", registrationStatusText(r));
-      $("registration-start").hidden = !r.available;
-      text("connections-message", "");
-    } catch (e) { text("connections-message", "Connections unavailable: " + e.message); }
+      text("registration", registrationStatusText(r)); $("registration-start").hidden = !r.available; text("connections-message", "");
+    } catch (e) { if (g === generation) text("connections-message", "Connections unavailable: " + e.message); }
   }
   function element(tag, className, value) {
     const node = document.createElement(tag); if (className) node.className = className; node.textContent = value; return node;
   }
   function renderBooks(books) {
     const container = $("books"); container.replaceChildren();
-    if (!Array.isArray(books) || books.length === 0) { text("books-message", "No books observed yet. Configure explicit ASIN ↔ kosync document mappings in your config to add books."); return; }
+    if (!Array.isArray(books) || books.length === 0) { text("books-message", auth.mapping_management ? "No books observed yet. Add explicit ASIN ↔ kosync document mappings below." : "No books observed yet. Configure explicit ASIN ↔ kosync document mappings in your config to add books."); return; }
     text("books-message", "");
     books.forEach(book => {
       const card = element("article", "panel book", ""), header = element("div", "book-heading", "");
@@ -98,40 +152,55 @@
     if (status.polling) return "Checking providers.";
     return "Observing on schedule.";
   }
-  async function refresh() {
-    if (!csrf || refreshing || document.hidden) return;
+  async function refresh(g = generation) {
+    if (!csrf || refreshing || document.hidden || g !== generation) return;
     refreshing = true;
     try {
-      await Promise.all([loadConnections(), (async () => {
-        try { const status = await api("/api/status"); text("poll-status", pollStatusText(status)); }
-        catch (e) { text("poll-status", "Status unavailable: " + e.message); }
+      await Promise.all([loadConnections(g), (async () => {
+        try { const status = await api("/api/status", {}, g); guard(g); text("poll-status", pollStatusText(status)); }
+        catch (e) { if (g === generation) text("poll-status", "Status unavailable: " + e.message); }
       })(), (async () => {
-        try { const data = await api("/api/books"); renderBooks(data.books); }
-        catch (e) { text("books-message", "Books unavailable: " + e.message); }
+        try { const data = await api("/api/books", {}, g); guard(g); renderBooks(data.books); }
+        catch (e) { if (g === generation) text("books-message", "Books unavailable: " + e.message); }
       })()]);
-    } finally { refreshing = false; }
+    } finally { if (g === generation) refreshing = false; }
   }
-  $("refresh").addEventListener("click", refresh);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-  setInterval(() => { if (!document.hidden) refresh(); }, 60000);
-  $("amazon-form").addEventListener("submit", e => { e.preventDefault(); runMutation("amazon-feedback", async () => {
+  // Revalidate on returning to the page/refreshing: another tab may have changed the cookie.
+  // An unchanged session keeps the draft; any rotation/account switch is a full boundary.
+  async function syncSession() {
+    if (!csrf || document.hidden) return;
+    const g = generation;
+    try {
+      const data = await api("/api/session", {}, g); guard(g); validateSession(data);
+      if (sessionKey(data) !== sessionSnapshot) {
+        const next = boundary(); await enter(data, next); guard(next); return;
+      }
+      await refresh(g); guard(g);
+    } catch (e) { if (g === generation) signedOut("Session unavailable. Please sign in again."); }
+  }
+  $("refresh").addEventListener("click", syncSession);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) syncSession(); });
+  setInterval(() => { if (!document.hidden) syncSession(); }, 60000);
+  $("amazon-form").addEventListener("submit", e => { e.preventDefault(); runMutation("amazon-feedback", async g => {
     const body = { cookie: $("cookie").value, device_session_token: $("device-token").value }; $("cookie").value = ""; $("device-token").value = "";
-    await api("/api/connections/amazon", { method: "PUT", body: JSON.stringify(body) }); text("amazon-feedback", "Credentials saved."); await loadConnections();
+    await api("/api/connections/amazon", { method: "PUT", body: JSON.stringify(body) }, g); guard(g); text("amazon-feedback", "Credentials saved."); await loadConnections(g); guard(g);
   }); });
-  $("kosync-form").addEventListener("submit", e => { e.preventDefault(); runMutation("kosync-feedback", async () => {
+  $("kosync-form").addEventListener("submit", e => { e.preventDefault(); runMutation("kosync-feedback", async g => {
     const credential = $("credential").value; $("credential").value = "";
     const url = $("url").value, username = $("username").value;
     if (new URL(url).protocol !== "https:") throw new Error("Use an HTTPS server URL.");
     const body = { url, username, [$("credential-type").value]: credential };
-    await api("/api/connections/kosync", { method: "PUT", body: JSON.stringify(body) }); text("kosync-feedback", "Credentials saved."); await loadConnections();
+    await api("/api/connections/kosync", { method: "PUT", body: JSON.stringify(body) }, g); guard(g); text("kosync-feedback", "Credentials saved."); await loadConnections(g); guard(g);
   }); });
-  $("amazon-test-form").addEventListener("submit", e => { e.preventDefault(); runMutation("amazon-feedback", async () => {
-    await api("/api/connections/amazon/test", { method: "POST", body: JSON.stringify({ asin: $("asin").value }) }); text("amazon-feedback", "Test completed. See connection status."); await loadConnections();
+  $("amazon-test-form").addEventListener("submit", e => { e.preventDefault(); runMutation("amazon-feedback", async g => {
+    await api("/api/connections/amazon/test", { method: "POST", body: JSON.stringify({ asin: $("asin").value }) }, g); guard(g); text("amazon-feedback", "Test completed. See connection status."); await loadConnections(g); guard(g);
   }); });
-  $("kosync-test").addEventListener("click", () => runMutation("kosync-feedback", async () => { await api("/api/connections/kosync/test", { method: "POST" }); text("kosync-feedback", "Test completed. See connection status."); await loadConnections(); }));
+  $("kosync-test").addEventListener("click", () => runMutation("kosync-feedback", async g => {
+    await api("/api/connections/kosync/test", { method: "POST" }, g); guard(g); text("kosync-feedback", "Test completed. See connection status."); await loadConnections(g); guard(g);
+  }));
   ["amazon", "kosync"].forEach(name => $(name + "-disconnect").addEventListener("click", () => {
     if (!confirm("Remove local " + name + " credentials? This does not revoke the remote account or session.")) return;
-    runMutation(name + "-feedback", async () => { await api("/api/connections/" + name, { method: "DELETE" }); text(name + "-feedback", "Local credentials removed."); await loadConnections(); });
+    runMutation(name + "-feedback", async g => { await api("/api/connections/" + name, { method: "DELETE" }, g); guard(g); text(name + "-feedback", "Local credentials removed."); await loadConnections(g); guard(g); });
   }));
   function registrationProfile(marketplace) {
     if (marketplace === "de") return { host: "www.amazon.de", label: "Amazon.de (Germany)" };
@@ -145,32 +214,107 @@
     if (typeof value !== "string" || !value.startsWith("https://" + profile.host + "/ap/signin?") || value.includes("#") || url.protocol !== "https:" || url.hostname !== profile.host || url.pathname !== "/ap/signin" || url.username || url.password || url.port) throw new Error("Invalid sign-in address for the selected Amazon marketplace.");
     return url;
   }
-  function clearRegistrationPending() {
-    registrationGeneration++; transaction = null; $("landing-url").value = "";
-    $("registration-link").removeAttribute("href"); show("registration-step", false);
-  }
   $("registration-marketplace").addEventListener("change", () => {
     clearRegistrationPending(); text("registration-feedback", "Marketplace changed. Start a new registration for the selected marketplace.");
   });
-  $("registration-start").addEventListener("submit", e => { e.preventDefault(); runMutation("registration-feedback", async () => {
+  $("registration-start").addEventListener("submit", e => { e.preventDefault(); runMutation("registration-feedback", async g => {
     clearRegistrationPending();
-    const marketplace = $("registration-marketplace").value, generation = registrationGeneration;
+    const marketplace = $("registration-marketplace").value, r = registrationGeneration;
     registrationProfile(marketplace);
-    const data = await api("/api/amazon/registration/start", { method: "POST", body: JSON.stringify({ confirm_device_registration: true, marketplace }) });
-    if (generation !== registrationGeneration || marketplace !== $("registration-marketplace").value) throw new Error("Marketplace changed. Start a new registration.");
+    if (!$("registration-consent").checked) throw new Error("Confirm device registration consent first.");
+    const data = await api("/api/amazon/registration/start", { method: "POST", body: JSON.stringify({ confirm_device_registration: true, marketplace }) }, g); guard(g);
+    if (r !== registrationGeneration || marketplace !== $("registration-marketplace").value) throw new Error("Marketplace changed. Start a new registration.");
     const url = registrationLoginURL(data.login_url, marketplace);
-    if (!data.transaction_id || data.marketplace !== marketplace) throw new Error("Registration could not be started for the selected marketplace.");
+    if (typeof data.transaction_id !== "string" || !data.transaction_id || data.marketplace !== marketplace) throw new Error("Registration could not be started for the selected marketplace.");
     transaction = Object.freeze({ id: data.transaction_id, marketplace }); $("registration-link").href = url.href; show("registration-step", true); text("registration-feedback", "Open " + registrationProfile(marketplace).label + " sign-in to continue.");
   }); });
-  $("registration-complete").addEventListener("submit", e => { e.preventDefault(); runMutation("registration-feedback", async () => {
+  $("registration-complete").addEventListener("submit", e => { e.preventDefault(); runMutation("registration-feedback", async g => {
     const landing = $("landing-url").value, pending = transaction; clearRegistrationPending();
     if (!pending || pending.marketplace !== $("registration-marketplace").value) throw new Error("Start a new registration for the selected marketplace first.");
-    await api("/api/amazon/registration/complete", { method: "POST", body: JSON.stringify({ transaction_id: pending.id, landing_url: landing }) });
-    text("registration-feedback", registrationSavedText); await loadConnections();
+    const r = registrationGeneration;
+    await api("/api/amazon/registration/complete", { method: "POST", body: JSON.stringify({ transaction_id: pending.id, landing_url: landing }) }, g); guard(g);
+    if (r !== registrationGeneration) return;
+    text("registration-feedback", registrationSavedText); await loadConnections(g); guard(g);
   }); });
   $("registration-delete").addEventListener("click", () => {
     if (!confirm("Remove local native credentials? This does not deregister the device on Amazon.")) return;
-    runMutation("registration-feedback", async () => { await api("/api/amazon/registration", { method: "DELETE" }); clearRegistrationPending(); text("registration-feedback", "Local credentials removed. Use Amazon device management for remote revocation."); await loadConnections(); });
+    runMutation("registration-feedback", async g => { await api("/api/amazon/registration", { method: "DELETE" }, g); guard(g); clearRegistrationPending(); text("registration-feedback", "Local credentials removed. Use Amazon device management for remote revocation."); await loadConnections(g); guard(g); });
   });
-  api("/api/session").then(enter).catch(() => signedOut());
+  function validateMappings(books) {
+    if (!Array.isArray(books) || books.length > 100) throw new Error("Use at most 100 mappings.");
+    const ids = new Set();
+    for (const book of books) {
+      if (typeof book.id !== "string" || !book.id.trim() || Array.from(book.id).length > 512 || ids.has(book.id)) throw new Error("Book IDs must be unique, nonblank and at most 512 characters.");
+      ids.add(book.id);
+      if (typeof book.asin !== "string" || book.asin.length !== 10 || /[^A-Za-z0-9]/.test(book.asin)) throw new Error("Each ASIN must contain exactly 10 letters or digits.");
+      if (typeof book.kosync_document !== "string" || !book.kosync_document.length || book.kosync_document.length > 512 || /[^A-Za-z0-9_]/.test(book.kosync_document)) throw new Error("Document IDs must contain 1–512 letters, digits or underscores.");
+    }
+  }
+  function renderMappings() {
+    const container = $("mapping-rows"); container.replaceChildren();
+    mappingDraft.forEach((book, index) => {
+      const row = element("fieldset", "mapping-row", ""); row.append(element("legend", "", "Book " + (index + 1)));
+      for (const [key, label] of [["id", "Book ID"], ["asin", "ASIN"], ["kosync_document", "kosync document ID"]]) {
+        const input = document.createElement("input"), caption = element("label", "", label);
+        input.id = "mapping-" + index + "-" + key; caption.htmlFor = input.id; input.value = book[key]; input.type = "text"; input.autocomplete = "off";
+        input.addEventListener("input", () => { book[key] = input.value; }); row.append(caption, input);
+      }
+      const remove = element("button", "secondary", "Remove book " + (index + 1)); remove.type = "button";
+      remove.addEventListener("click", () => { if (mutation) return; mappingDraft.splice(index, 1); renderMappings(); $("mapping-add").focus(); }); row.append(remove); container.append(row);
+    });
+    setBusy(mutation);
+  }
+  async function loadMappings(g, reconcile = false) {
+    try {
+      const data = await api("/api/mappings", {}, g); guard(g); validateMappings(data.books);
+      if (!reconcile) { mappingDraft = data.books.map(book => ({ id: book.id, asin: book.asin, kosync_document: book.kosync_document })); renderMappings(); }
+      mappingsLoaded = true; mappingUncertain = false;
+      text("mappings-current", JSON.stringify({ books: data.books }, null, 2));
+      text("mappings-message", reconcile ? "Saved list reloaded below. Your draft is unchanged. Compare it before choosing Save again; nothing is retried automatically." : "Mappings loaded. Saving replaces your entire list; an empty list removes all mappings.");
+      setBusy(mutation);
+    } catch (e) { if (g === generation) { text("mappings-message", "Mappings unavailable: " + e.message + (mappingUncertain ? " Save remains blocked. Reload the saved list before retrying." : "")); setBusy(mutation); } }
+  }
+  $("mapping-add").addEventListener("click", () => {
+    if (!csrf || !mappingsLoaded || mutation || mappingDraft.length >= 100) return;
+    mappingDraft.push({ id: "", asin: "", kosync_document: "" }); renderMappings(); $("mapping-rows").lastElementChild.querySelector("input").focus();
+  });
+  $("mapping-reload").addEventListener("click", () => runMutation("mappings-message", g => loadMappings(g, mappingsLoaded || mappingUncertain)));
+  $("mapping-form").addEventListener("submit", e => { e.preventDefault();
+    if (!auth || auth.mode !== "oidc" || !auth.mapping_management || !mappingsLoaded || mappingUncertain) return;
+    runMutation("mappings-message", async g => {
+      validateMappings(mappingDraft);
+      const body = JSON.stringify({ books: mappingDraft });
+      if (new TextEncoder().encode(body).length > 65536) throw new Error("Mappings exceed the 64 KiB request limit. Shorten IDs or use fewer rows.");
+      try {
+        await api("/api/mappings", { method: "PUT", body }, g); guard(g);
+        text("mappings-current", body); text("mappings-message", "Mappings saved."); await refresh(g); guard(g);
+      } catch (e) {
+        guard(g);
+        if (e.status !== 503) throw e;
+        mappingUncertain = true; text("mappings-current", "");
+        text("mappings-message", "Save outcome is uncertain. Checking the saved list before any retry; your draft is preserved.");
+        await loadMappings(g, true); guard(g);
+      }
+    });
+  });
+  async function start() {
+    auth = null;
+    const g = boundary(); show("startup", true); text("startup", "Opening your reading desk…");
+    try {
+      const data = await api("/api/auth", {}, g); guard(g);
+      if (!data || !((data.mode === "legacy" && data.login_path === "" && data.mapping_management === false) || (data.mode === "oidc" && data.login_path === "/auth/oidc/login" && typeof data.mapping_management === "boolean"))) throw new Error("Unsupported authentication metadata.");
+      auth = Object.freeze({ mode: data.mode, login_path: data.login_path, mapping_management: data.mapping_management });
+      show("login-form", auth.mode === "legacy"); show("legacy-notice", auth.mode === "legacy"); show("sso-login", auth.mode === "oidc");
+      text("login-description", auth.mode === "oidc" ? "Sign in with your SSO account to open your private reading desk." : "Sign in with your admin API token to view observations and manage connections.");
+      const session = await api("/api/session", {}, g); guard(g); await enter(session, g); guard(g);
+    } catch (e) {
+      if (g !== generation) return;
+      if (auth) signedOut("Session unavailable. Please sign in again.");
+      else { boundary(); show("startup", true); text("startup", "Authentication is unavailable. Reload to try again. Sign-in is disabled until the server provides supported authentication metadata."); }
+    }
+  }
+  // Do not retain a private desk (or an Amazon landing code) in back/forward page snapshots.
+  window.addEventListener("pagehide", () => boundary());
+  window.addEventListener("pageshow", e => { if (e.persisted) start(); });
+  start();
 })();

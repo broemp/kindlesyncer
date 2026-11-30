@@ -32,39 +32,21 @@ assert.match(html, /<select id="registration-marketplace"><option value="de" sel
 assert.match(html, /id="registration-consent" type="checkbox" required/);
 
 async function app(startResult = marketplace => ({ transaction_id: `${marketplace}-transaction`, marketplace, login_url: login(marketplace) })) {
-  const elements = new Map(), calls = [];
-  const get = id => {
-    if (!elements.has(id)) elements.set(id, {
-      value: "", hidden: false, textContent: "", events: {},
-      addEventListener(event, callback) { this.events[event] = callback; },
-      removeAttribute(name) { delete this[name]; },
-    });
-    return elements.get(id);
-  };
-  get("registration-marketplace").value = html.match(/<option value="([^"]+)" selected>/)[1];
-  const document = { hidden: true, getElementById: get, querySelectorAll: () => [], addEventListener() {} };
-  const fetch = async (requestPath, init) => {
-    const body = init.body ? JSON.parse(init.body) : null;
-    calls.push({ path: requestPath, body });
-    if (requestPath === "/api/session") return { ok: true, status: 200, json: async () => ({ csrf_token: "synthetic-csrf" }) };
-    if (requestPath === "/api/amazon/registration/start") return { ok: true, status: 200, json: async () => startResult(body.marketplace) };
-    if (requestPath === "/api/amazon/registration/complete") return { ok: true, status: 200, json: async () => ({ state: "registered_unverified" }) };
-    if (requestPath === "/api/connections") return { ok: true, status: 200, json: async () => ({ registration: { state: "registered_unverified", marketplace: get("registration-marketplace").value, available: true } }) };
-    throw new Error("Unexpected synthetic request");
-  };
-  vm.runInNewContext(source, { document, fetch, URL, setInterval: () => 0, confirm: () => true });
-  await flush();
-  return {
-    get, calls,
-    async submit(id) { get(id).events.submit({ preventDefault() {} }); await flush(); },
-    select(value) { get("registration-marketplace").value = value; get("registration-marketplace").events.change(); },
-    completions() { return calls.filter(call => call.path === "/api/amazon/registration/complete"); },
-  };
+  const ui = await require("./test_harness.js").app({ hidden: true, routes: {
+    "POST /api/amazon/registration/start": async call => require("./test_harness.js").reply(await startResult(call.body.marketplace)),
+  } });
+  ui.get("registration-consent").checked = true;
+  return ui;
 }
 
 async function run() {
   const ui = await app();
   assert.equal(ui.get("registration-marketplace").value, "de", "German UI default is explicit");
+  ui.get("registration-consent").checked = false;
+  await ui.submit("registration-start");
+  assert.equal(ui.calls.filter(call => call.path.endsWith("/start")).length, 0, "unchecked consent cannot start registration");
+  assert.match(ui.get("registration-feedback").textContent, /consent/);
+  ui.get("registration-consent").checked = true;
   await ui.submit("registration-start");
   assert.deepEqual(ui.calls.find(call => call.path.endsWith("/start")).body, { confirm_device_registration: true, marketplace: "de" });
   assert.equal(ui.get("registration-link").href, login("de"));

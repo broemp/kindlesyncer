@@ -259,7 +259,7 @@ func logRegistrationOutcome(event registrationEvent, code string, status, upstre
 		reason := registration.ReasonUnknown
 		if len(reasons) > 0 {
 			switch reasons[0] {
-			case "invalid_grant", "invalid_client", "invalid_request", "invalid_scope", "unauthorized_client", "unsupported_grant_type", "access_denied":
+			case "invalid_grant", "invalid_client", "invalid_request", "invalid_scope", "unauthorized_client", "unsupported_grant_type", "access_denied", registration.ReasonAmazonInvalidToken:
 				reason = reasons[0]
 			}
 		}

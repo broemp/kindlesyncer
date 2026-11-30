@@ -39,11 +39,22 @@ Full persistent contents/metadata remained equal through update and restart.
 
 For non-200, non-redirect registration responses, diagnostics inspect bounded
 JSON in memory (16 KiB, depth128), rejecting duplicate keys throughout the input.
-Only seven exact standard OAuth codes, or `unknown`, can appear as
-`upstream_reason` in rejected-completion logs. No raw upstream body, URL or
+Only seven exact standard OAuth codes, the local `amazon_invalid_token` enum,
+or `unknown` can appear as `upstream_reason` in rejected-completion logs. No raw upstream body, URL or
 credentials are retained or logged. This cannot recover the previous response;
 private-endpoint codes may remain `unknown`. **No actual400 cause or DE success
 has been established or tested by deployment.**
+
+The endpoint-specific extension is now deployed after independent acceptance
+`result:webui-validation#9` (98 top-level tests,254 subtests, race/vet/build,
+20 repeated package-test runs and focused review). **Only exact decoded
+`InvalidToken` at `response.error.code` maps to local `amazon_invalid_token`.**
+Other paths/variants/conflicts fail closed; public guidance remains generic.
+The extension was freshly built from the accepted snapshot and promoted as an
+image-only update. UI/profiles/dependencies/vault, Compose/config/route/network
+remained unchanged. Opaque persistent contents/metadata compared equal after
+update and after one controlled restart; no registration/provider/account actions
+were issued. This is a diagnostic label, not proof of token expiry or root cause.
 
 Target URL remains **https://kindlesyncer.broe.me**. Local DNS **10.0.0.200** resolves
 it to **10.0.0.2**; public ingress must remain404. See LOCAL_TRAEFIK.md.
@@ -129,17 +140,18 @@ Nginx/container/config was removed.
 
 ## Actual acceptance evidence
 
-- Image: `sha256:99227e4d9bf98945e034747b7bbff3a1099ab781180635e0339cd305517130d3`
+- Image: `sha256:204a8e659c425c7b49520681e83f94efd5da949f9938f09180bef6b9f6f650d2`
 - Image size: **10,947,776 bytes**; stopped-container create/export confirmed static
   amd64 ELF, CA bundle, and no shell/wget/package manager. Inspection containers
   were removed without starting them or mounting real state.
 - Production **25-file** manifest SHA-256:
-  `65830e638e3599a73a8b2fb190d53013b48a44349af98b9ba64a184058ed811f`.
+  `6e364f3ecd754bea5f1ba24b0ec7dcbacfdd64f820b148874398d385224a7d1e`.
   All production inputs matched
-  `/tmp/kindlesyncer-reason-final.HZ3FLv/before.sha256`, including corrected
-  registration.go; transferred receipt hashes were verified before the fresh build.
+  `/tmp/kindlesyncer-private-reason-validation.zns6yK/before.sha256`, including
+  the endpoint-specific classifier; transferred receipt hashes were verified
+  before the fresh build.
 - App container ID:
-  `d1105774be1fdf3b96b2e4d2a0d6159f93877d3350af78a1fbf889674805b395`.
+  `a1fbe5360b931681ac058692919d26e7a6b06682cf303fd2aa46c119bacffb3a`.
 - Removed relay ID:
   `c160fcea9ef123bb2550a61e785eae175c80f73b429b4f7e16f6fcd8941a0f18`.
 - Exactly one project container, bridge `traefik`, unique alias
@@ -150,11 +162,15 @@ Nginx/container/config was removed.
   allowlist, certificate and unrelated shared configuration stayed unchanged.
 - Current private `acceptance.json`, mode0600 secret-free `update.log`, `update.py`,
   final-validator and production manifests, source archive and build log remain at
-  `/mnt/apps/v2/maintenance/kindlesyncer/reason-corrected.5l6ZwdEj/`.
+  `/mnt/apps/v2/maintenance/kindlesyncer/private-reason.ctvISGVi/`.
   The operational log scan checked both stdout and stderr without printing secrets.
-- Current rollback tag `kindlesyncer:rollback-pre-reason` preserves the prior
-  US/DE direct-bridge image:
-  `sha256:565c10904a4dfb17e0ad9826da5320ccf08734d913e27c6c16346f89d8afa356`.
+- Current rollback tag `kindlesyncer:rollback-pre-private-reason` preserves the
+  previous corrected-classifier image:
+  `sha256:99227e4d9bf98945e034747b7bbff3a1099ab781180635e0339cd305517130d3`.
+- The current temporary context `build-private-reason.XGCaqcpB` was removed only
+  after successful runtime acceptance and exact25-file hash/name/directory checks.
+  Previous corrected-classifier evidence remains at `reason-corrected.5l6ZwdEj/`
+  under the same maintenance root.
 - Historical US/DE acceptance remains at `regional-update.9ea9jo8q/`; rejected
   diagnostic-stage evidence remains at `reason-update.8m2ZZ4ZX/`, both under the
   same maintenance root. Original relay-removal backups and retired config remain
@@ -215,7 +231,7 @@ The cutover must retain private backups of the **old external config.json as wel
 as old Compose and exact owned router/service entries**. The **pre-direct-network**
 image rejects allow_container_network: rolling that image back alone is invalid.
 See the transactional restoration sequence in LOCAL_TRAEFIK.md. The current
-diagnostics update uses `kindlesyncer:rollback-pre-reason`, which already supports
+diagnostics update uses `kindlesyncer:rollback-pre-private-reason`, which supports
 the unchanged bridge config. Its bounded recovery is image-only, never a state
 restore. The historical US/DE rollback tag is `kindlesyncer:rollback-pre-regional`. Do not restore an entire shared Traefik backup over unrelated changes or
 replace any real credential state.

@@ -33,18 +33,28 @@ const (
 	CodeInvalidPrivateKey      Code = "registration_private_key_invalid"
 )
 
-// UpstreamReason is a closed set of standard OAuth error codes reported by an upstream response.
+// UpstreamReason is a closed set of sanitized reported-code labels, not diagnoses.
 type UpstreamReason string
 
-const ReasonUnknown UpstreamReason = "unknown"
+const (
+	ReasonUnknown            UpstreamReason = "unknown"
+	ReasonAmazonInvalidToken UpstreamReason = "amazon_invalid_token"
+)
 
-func safeReason(reason UpstreamReason) UpstreamReason {
+func oauthReason(reason UpstreamReason) UpstreamReason {
 	switch reason {
 	case "invalid_grant", "invalid_client", "invalid_request", "invalid_scope", "unauthorized_client", "unsupported_grant_type", "access_denied":
 		return reason
 	default:
 		return ReasonUnknown
 	}
+}
+
+func safeReason(reason UpstreamReason) UpstreamReason {
+	if reason == ReasonAmazonInvalidToken {
+		return reason
+	}
+	return oauthReason(reason)
 }
 
 // Error contains only a local category and, optionally, an upstream HTTP status.

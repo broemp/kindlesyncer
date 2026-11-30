@@ -35,7 +35,10 @@ type Config struct {
 	// explicitly configured HTTPS origin. Deployment must not publish the port.
 	AllowContainerNetwork bool `json:"allow_container_network"`
 }
-type Credentials struct{ APIToken, AmazonCookie, AmazonToken, KosyncURL, KosyncUser, KosyncKey, MasterKeyFile, PublicOrigin string }
+type Credentials struct {
+	APIToken, AmazonCookie, AmazonToken, KosyncURL, KosyncUser, KosyncKey, MasterKeyFile, PublicOrigin string
+	Auth                                                                                               Auth
+}
 
 // NormalizePublicOrigin validates and canonicalizes an optional HTTPS origin.
 func NormalizePublicOrigin(origin string) (string, error) {
@@ -186,6 +189,23 @@ func (c Config) Credentials(lookup func(string) (string, bool)) (Credentials, er
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
+	var err error
+	out.Auth, err = LoadAuth(lookup)
+	if err != nil {
+		return Credentials{}, err
+	}
+	if out.Auth.Mode == "oidc" {
+		out.MasterKeyFile, _ = lookup("KINDLESYNCER_MASTER_KEY_FILE")
+		origin, _ := lookup("KINDLESYNCER_PUBLIC_ORIGIN")
+		out.PublicOrigin, err = NormalizePublicOrigin(origin)
+		if err != nil || out.PublicOrigin == "" || out.MasterKeyFile == "" {
+			return Credentials{}, errors.New("OIDC requires HTTPS public origin and master key file")
+		}
+		if err = c.ValidateHTTPBind(out.PublicOrigin); err != nil {
+			return Credentials{}, err
+		}
+		return out, nil
+	}
 	dest := []*string{&out.APIToken, &out.AmazonCookie, &out.AmazonToken, &out.KosyncURL, &out.KosyncUser, &out.KosyncKey}
 	names := []string{c.APITokenEnv, c.AmazonCookieEnv, c.AmazonTokenEnv, c.KosyncURLEnv, c.KosyncUserEnv, c.KosyncKeyEnv}
 	for i, n := range names {
@@ -204,7 +224,6 @@ func (c Config) Credentials(lookup func(string) (string, bool)) (Credentials, er
 	}
 	out.MasterKeyFile, _ = lookup("KINDLESYNCER_MASTER_KEY_FILE")
 	origin, _ := lookup("KINDLESYNCER_PUBLIC_ORIGIN")
-	var err error
 	out.PublicOrigin, err = NormalizePublicOrigin(origin)
 	if err != nil {
 		return Credentials{}, err

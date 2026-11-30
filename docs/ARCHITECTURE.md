@@ -1,5 +1,13 @@
 # Architecture and delivery decisions
 
+## Optional OIDC tenant mode
+
+Legacy mode remains the default single-admin composition. Optional OIDC mode uses a configured HTTPS confidential client with auth-code/S256, state/browser binding, nonce/signature/issuer/audience/azp/expiry checks and server-side sessions. Identity is exact issuer+subject, never email or proxy headers. Global legacy bearer/login access is disabled in OIDC mode; static assets/health/auth-mode metadata remain public, while tenant APIs require the verified session and mutations retain CSRF/Origin checks.
+
+Each principal receives a Manager, SQLite observer, mappings, encrypted vault and background polling/backoff under <database>.users/<opaque-id>. Domain-separated HMAC derivations provide safe opaque identifiers and separate vault keys from the existing master key; no raw subject path or client-supplied tenant selector is accepted. Private registry and configured limits bound users, flows, sessions, books and aggregate provider concurrency. Jobs reopen at startup and continue after browser logout. First login never claims the existing legacy DB/vault: only an explicitly configured verified owner subject may reuse that state. Unassigned legacy state stays unopened; unsafe owner/issuer/key reassignment fails closed.
+
+The one-container scratch/direct-private-Traefik topology is unchanged. The candidate passed independent offline/browser/scoped source-review and isolated image gates; actual Authelia/client setup and legacy-owner decision remain required before live activation. See AUTHENTICATION.md, OIDC_BACKEND_CONTRACT.md and VALIDATION.md. Authentication isolation does not implement missing native progress reading, location conversion or bidirectional writes.
+
 ## Evidence and scope
 
 The repository began empty. Two independent protocol investigations found a straightforward kosync HTTP interface, but no supported public Amazon reading-progress API. Private Cloud Reader read interfaces and a community candidate write interface exist. None has been tested with this project's accounts or devices.

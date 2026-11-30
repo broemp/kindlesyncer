@@ -2,7 +2,11 @@
 
 The application observes configured mappings only; it does not write progress, convert positions, or infer that editions are equivalent. The private Amazon API and both adapters are unverified live. UI connection management and optional experimental native registration are implemented and passed offline integration and browser validation. Cloud Reader uses an existing session cookie and device session token; credentials can expire or encounter challenges. The kosync URL must use HTTPS.
 
-## Configuration and launch
+## Optional OIDC workspaces
+
+For Authelia-compatible login and per-user credentials/mappings/observations/jobs, see [authentication setup](AUTHENTICATION.md) and [backend contract](OIDC_BACKEND_CONTRACT.md). Legacy remains the default; OIDC requires a verified configured issuer, confidential client/private secret file and explicit public origin/master key. Existing state is not assigned to first login: only an explicitly configured verified legacy-owner subject may reuse it. Do not switch modes or modify shared Authelia speculatively. Local logout does not end IdP SSO. The OIDC feature has not been activated on production by this work.
+
+## Configuration and launch (legacy mode)
 
 From the project root, copy `config.example.json` to `config.local.json`, restrict its permissions, and replace the example mapping with a valid 10-character ASIN and an existing kosync document ID. Set `KINDLESYNCER_API_TOKEN` and `KINDLESYNCER_MASTER_KEY_FILE` in a private service environment. The latter points to a separate private file containing exactly 32 random raw bytes (not hex or base64); create it securely with mode 0600. Back up the key separately and securely: losing it makes vault credentials unreadable. Never commit secrets. Existing environment provisioning remains supported using the names configured in the JSON file:
 
