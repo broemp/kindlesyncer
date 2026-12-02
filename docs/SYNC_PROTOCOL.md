@@ -131,7 +131,16 @@ The parser selects exactly one `kindle.lpr` record; zero or multiple matches are
 
 ## KOSync: explicit document progress, not a library
 
-The client requires a valid HTTPS server and sends `Accept: application/vnd.koreader.v1+json` plus `x-auth-user` and `x-auth-key` for authenticated calls. A password is converted to the protocol's lowercase hexadecimal MD5 password key; a reusable key can instead be supplied. This is compatibility behavior, not a recommendation to reuse MD5 for new authentication designs.
+The client requires a valid HTTPS server and sends `Accept: application/vnd.koreader.v1+json` plus `x-auth-user` and `x-auth-key` for authenticated calls. A password is converted to the protocol's lowercase hexadecimal MD5 password key; a reusable key can instead be supplied unchanged. This is compatibility behavior, not a recommendation to reuse MD5 for new authentication designs.
+
+The connection Test sends only `GET <base>/users/auth`. HTTP 200 must contain a JSON object in one of these forms:
+
+- **Standard KOSync:** `{"authorized":"OK"}`. The existing standard contract permits additional fields. If `authorized` is present, it must be exactly the string `"OK"`; negative, empty, null or other malformed values never fall back to username matching.
+- **Grimmory:** `{"username":"ExampleReader"}`, with `authorized` absent and **no other fields**. The nonempty string must exactly match the requested username, including case and whitespace. Unknown fields (including error/status fields) and duplicate username members—even matching values or escaped spellings of the same key—are rejected for this form. Original JSON members are checked before duplicates can be lost to map decoding; arbitrary HTTP 200, HTML, empty objects and wrong identities are not successes. The shared map decoder and response bounds remain unchanged.
+
+For Grimmory, the documented base is, for example, `https://library.example.com/api/koreader`. A trailing slash on the base is trimmed before `/users/auth` is appended; path prefixes are preserved. Configure the separate KOReader credentials under **Settings → Devices**, not an assumed main-login/SSO password. Choose **Password** for that password, or **Reusable key** only for its already-computed MD5 digest. The username response is documented in pinned [`KoreaderService.authorizeUser`](https://github.com/grimmory-tools/grimmory/blob/d3aa2af5ac030de754d8f360162e589478c614a3/backend/src/main/java/org/booklore/service/koreader/KoreaderService.java); see the [official setup guide](https://grimmory.org/docs/integration/koreader/) and [protocol research](research/kosync.md#grimmory-authentication-compatibility).
+
+This supports **authentication only**, not a claim of end-to-end Grimmory progress compatibility. Grimmory progress requires KOReader Sync enabled and matching library book hashes/files; missing books or progress can return 404 rather than standard KOSync's empty object. No new progress lookup, conversion or write behavior is added. Native CDE coordinate conversion and native writes remain unestablished.
 
 ```http
 GET /users/auth

@@ -90,6 +90,12 @@ func New(baseURL, username, key, device, deviceID string, client Doer) (*Client,
 	return &Client{strings.TrimRight(u.String(), "/"), username, key, device, deviceID, client}, nil
 }
 func (c *Client) request(ctx context.Context, method, path string, payload any, auth bool) (map[string]json.RawMessage, error) {
+	return c.requestWithBody(ctx, method, path, payload, auth, nil)
+}
+
+// requestWithBody optionally retains the bounded original JSON for auth-only
+// member validation. The shared map decoder and other requests are unchanged.
+func (c *Client) requestWithBody(ctx context.Context, method, path string, payload any, auth bool, responseBody *[]byte) (map[string]json.RawMessage, error) {
 	var body io.Reader
 	if payload != nil {
 		b, e := json.Marshal(payload)
@@ -142,6 +148,9 @@ func (c *Client) request(ctx context.Context, method, path string, payload any, 
 	}
 	if len(b) > 1024*1024 || !utf8.Valid(b) || !boundedJSON(b) {
 		return nil, ErrProtocol
+	}
+	if responseBody != nil {
+		*responseBody = b
 	}
 	var result map[string]json.RawMessage
 	if json.Unmarshal(b, &result) != nil || result == nil {
@@ -223,16 +232,46 @@ func (c *Client) Health(ctx context.Context) (bool, error) {
 	return true, nil
 }
 func (c *Client) Auth(ctx context.Context) (bool, error) {
-	m, e := c.request(ctx, "GET", "/users/auth", nil, true)
+	var body []byte
+	m, e := c.requestWithBody(ctx, "GET", "/users/auth", nil, true, &body)
 	if e != nil {
 		return false, e
 	}
-	s, _ := str(m["authorized"])
-	if s != "OK" {
-		return false, ErrProtocol
+	if authorized, present := m["authorized"]; present {
+		s, _ := str(authorized)
+		if s != "OK" {
+			return false, ErrProtocol
+		}
+		return true, nil
 	}
-	return true, nil
+	// Grimmory returns only {"username":"..."} on successful authentication.
+	// Inspect original members: map decoding would collapse duplicate keys.
+	if grimmoryAuth(body, c.username) {
+		return true, nil
+	}
+	return false, ErrProtocol
 }
+
+func grimmoryAuth(body []byte, requestedUsername string) bool {
+	d := json.NewDecoder(bytes.NewReader(body))
+	if token, err := d.Token(); err != nil || token != json.Delim('{') {
+		return false
+	}
+	// Token decodes escaped member names, so escaped duplicates also count.
+	if field, err := d.Token(); err != nil || field != "username" {
+		return false
+	}
+	var username string
+	if d.Decode(&username) != nil || username == "" || username != requestedUsername || d.More() {
+		return false
+	}
+	if token, err := d.Token(); err != nil || token != json.Delim('}') {
+		return false
+	}
+	var extra any
+	return d.Decode(&extra) == io.EOF
+}
+
 func (c *Client) ReadProgress(ctx context.Context, document string) (*Progress, error) {
 	if !documentRE.MatchString(document) {
 		return nil, errors.New("invalid document")
