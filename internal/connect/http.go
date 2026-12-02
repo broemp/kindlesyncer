@@ -267,7 +267,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		methods = "GET PUT"
 	case "/api/connections/amazon", "/api/connections/kosync":
 		methods = "PUT DELETE"
-	case "/api/connections/amazon/test", "/api/connections/kosync/test", "/api/amazon/registration/start", "/api/amazon/registration/complete", "/api/connections/registration/progress", "/api/connections/registration/library":
+	case "/api/connections/amazon/test", "/api/connections/kosync/test", "/api/amazon/registration/start", "/api/amazon/registration/complete", "/api/connections/registration/progress", "/api/connections/registration/library", "/api/sync/preview", "/api/sync/manual/prepare", "/api/sync/manual/commit":
 		methods = "POST"
 	case "/api/amazon/registration":
 		methods = "DELETE"
@@ -365,6 +365,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.manager == nil {
 		fail(w, 503, "connection management unavailable")
+		return
+	}
+	if path == "/api/sync/manual/prepare" {
+		h.manualPrepare(w, r, id, bearer)
+		return
+	}
+	if path == "/api/sync/manual/commit" {
+		h.manualCommit(w, r, id, bearer)
+		return
+	}
+	if path == "/api/sync/preview" {
+		h.syncPreview(w, r, id, bearer)
 		return
 	}
 	if path == "/api/connections/registration/library" {

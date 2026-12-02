@@ -19,7 +19,7 @@ const registrationMatch = source.match(/  function registrationStatusText\(statu
 assert.ok(savedTextMatch && registrationMatch, "shared registration copy and status helper exist");
 const registrationSavedText = JSON.parse(savedTextMatch[1]);
 assert.match(registrationSavedText, /native progress access is not verified by registration/);
-assert.match(registrationSavedText, /Automatic sync, conversion and writes are not implemented/);
+assert.match(registrationSavedText, /Automatic sync, native conversion and native writes are not implemented/);
 const registrationStatusText = vm.runInNewContext(`(${registrationMatch[0].trim()})`, { registrationSavedText });
 assert.match(registrationStatusText({ state: "registered_unverified", message: "Legacy progress access not yet verified." }), /Device connection saved.*Reading access is checked only when you request it/);
 assert.match(registrationStatusText({ state: "not_registered", available: true }), /Connect your Amazon account.*experimental/);

@@ -32,6 +32,9 @@ const server = http.createServer(async (req, res) => {
     if (catalog === "error") { status = 502; data = { error: "Library read failed.", code: "native_library_unsupported_response", diagnostic_stage: "catalog_schema", diagnostic_reason: "missing_items" }; }
     else data = { source: "amazon_website", experimental: true, complete: false, books: catalog === "empty" ? [] : [{ asin: id, title: longTitle }, { asin: "unsupported-" + "x".repeat(60), title: "Synthetic unsupported ID" }], observed_at: "2026-01-02T03:04:05Z" };
   } else if (req.url === "/api/connections/registration/progress") data = { experimental: true, read_only: true, content_type: "PDOC", record_type: "kindle.lpr", location_kind: "integer", location: "90071992547409931234567890", observed_at: "2026-01-02T03:04:05Z" };
+  else if (req.url === "/api/sync/manual/prepare") data = {plan_token:"synthetic-token", expires_at:new Date(Date.now()+120000).toISOString(), source_kind:"USER_CONFIRMED_LOCAL_POSITION", document:"Synthetic_1", progress:"/body/p[1]", percentage:0.42, target_state:"not_found", before:null, requires_initialize:true, warnings:["Synthetic warning"]};
+  else if (req.url === "/api/sync/manual/commit") data = {state:"outcome_unknown",source_kind:"USER_CONFIRMED_LOCAL_POSITION",write_attempted:true,readback_verified:false,acknowledgement:"none",uncertain_write_ack:true,warnings:["Review target before another write; do not retry blindly."]};
+  else if (req.url === "/api/sync/preview") data = { mode: "manual", direction: "kindle_to_kosync", eligible: false, writes_enabled: false, blocked_reasons: [{code:"native_location_unmapped"}, {code:"pairing_unverified"}], source: {location:"123",location_kind:"integer",record_type:"kindle.lpr",observed_at:"2026-01-02T03:04:05Z"}, target: {progress:"synthetic-position",percentage:0.2}, observed_at:"2026-01-02T03:04:05Z" };
   else if (req.url === "/api/connections/kosync" || req.url === "/api/connections/kosync/test") { kosyncState = req.url.endsWith("/test") ? kosyncCheck : "configured"; data = connectionStatus(); data.kosync.message = kosyncState === "connected" ? "Connection verified." : "Read verification failed. Credentials remain configured. PRIVATE-PROVIDER-ERROR"; }
   else { status = 404; data = { error: "Unknown fixture route" }; }
   res.writeHead(status); res.end(JSON.stringify(data));
@@ -120,6 +123,7 @@ let chrome, socket;
     await evaluate("document.getElementById('native-asin').focus()"); await cdp("Input.insertText", { text: id + "X" });
     assert.equal(await evaluate("document.getElementById('native-asin').value"), id + "X", "real browser insertion is not clipped");
     assert.equal(await evaluate("document.getElementById('native-asin').checkValidity()"), false); await click("#native-probe-button"); assert.equal(requests.length, initial);
+    await evaluate("document.getElementById('sync-document').value='synthetic_hash'"); await click('#sync-preview-button'); assert.equal(requests.length, initial, '33-character insertion cannot trigger preview');
     await evaluate("document.getElementById('native-asin').value=''"); await click("#native-library-load"); await wait("document.getElementById('native-book').options.length===3");
     const n = requests.length; await evaluate("let select=document.getElementById('native-book');select.value='0';select.dispatchEvent(new Event('change',{bubbles:true}))");
     assert.equal(requests.length, n, "selection never reads"); assert.equal(await evaluate("document.getElementById('native-asin').value"), id);
@@ -138,6 +142,12 @@ let chrome, socket;
     assert.match(guidance, /no established display units or KOReader conversion/); assert.match(guidance, /Native writes and automatic native sync are not available/);
     assert.doesNotMatch(guidance, /not yet verified/);
     if (width === 320 || width === 1440) await screenshot("documents-read32-success-" + width);
+    assert.equal(requests.filter(r => r.path === '/api/sync/preview').length, 0);
+    await evaluate("document.getElementById('sync-document').value='synthetic_hash'"); await click('#sync-preview-button'); await wait("!document.getElementById('sync-result').hidden");
+    assert.equal(requests.filter(r => r.path === '/api/sync/preview').length, 1); assert.match(await evaluate("document.getElementById('sync-feedback').textContent"), /No progress was written/); await layout(); if (width === 320) await screenshot('manual-preview-320');
+    await evaluate("document.getElementById('manual-document').value='Synthetic_1'; document.getElementById('manual-progress').value='/body/p[1]'; document.getElementById('manual-percentage').value='0.42'");
+    await click('#manual-prepare'); await wait("!document.getElementById('manual-plan').hidden"); await layout();
+    await click('#manual-ack'); assert.equal(await evaluate("document.getElementById('manual-commit').disabled"), true); await click('#manual-init'); await layout(); if (width === 320) await screenshot('manual-write-review-320'); await click('#manual-commit'); await wait("document.getElementById('manual-feedback').textContent.includes('Outcome unknown')"); await layout();
     proof.push({ width, fullIdPreserved: true, noSelectionRead: true, exactLocation: true, qualified32ReadGuidance: true, collapsedFullSelection: true });
     await click("#nav-settings"); await click("#advanced-tools > summary");
     const report = await evaluate("document.getElementById('diagnostics').textContent"); assert.ok(!report.includes(id)); assert.ok(!report.includes("synthetic-subject"));

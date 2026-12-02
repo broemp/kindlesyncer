@@ -52,7 +52,7 @@ func TestReadAndWriteWire(t *testing.T) {
 		t.Fatalf("progress: %+v %v", p, err)
 	}
 	result, err := c.WriteProgress(context.Background(), "abc_123", "/body/x", .5)
-	if err != nil || result == nil || result.Document != "abc_123" || result.Timestamp != 124 || calls != 2 {
+	if err != nil || result == nil || result.Document != "abc_123" || result.Timestamp == nil || *result.Timestamp != 124 || result.Acknowledgement != "standard" || calls != 2 {
 		t.Fatalf("write: %+v %v calls %d", result, err, calls)
 	}
 }

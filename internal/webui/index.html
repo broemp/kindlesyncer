@@ -12,7 +12,7 @@
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="masthead"><div class="shell masthead-inner"><a class="brand" href="/" aria-label="KindleSyncer home"><span class="brand-mark" aria-hidden="true">ks</span><span>KindleSyncer<small>YOUR READING DESK</small></span></a><span class="badge">Read-only preview</span></div></header>
+  <header class="masthead"><div class="shell masthead-inner"><a class="brand" href="/" aria-label="KindleSyncer home"><span class="brand-mark" aria-hidden="true">ks</span><span>KindleSyncer<small>YOUR READING DESK</small></span></a><span class="badge">Manual tools</span></div></header>
   <main id="main" class="shell">
     <section id="login" class="login panel" hidden aria-labelledby="login-title">
       <p class="eyebrow">ONE PLACE TO BEGIN</p><h1 id="login-title">Make room for<br>your next chapter.</h1><p id="login-description" class="lede"></p>
@@ -20,7 +20,7 @@
       <p id="legacy-notice" class="note" hidden>Only enter your admin token over HTTPS or a trusted local tunnel.</p>
       <button id="sso-login" type="button" hidden>Sign in with SSO <span aria-hidden="true">↗</span></button>
       <form id="login-form" hidden><label for="token">Admin API token</label><input id="token" type="password" autocomplete="off" required><button type="submit">Sign in</button></form>
-      <p class="fine">Your app sign-in, Amazon connection and KOReader account are separate. This preview reads progress; it does not sync or change your place.</p>
+      <p class="fine">Your app sign-in, Amazon connection and KOReader account are separate. Native preview reads progress; a separate manual write requires explicit confirmation.</p>
       <p id="login-message" class="feedback" role="status" aria-live="polite"></p>
     </section>
     <section id="desk" hidden>
@@ -56,7 +56,7 @@
         </div>
       </section>
       <section id="view-documents" hidden aria-labelledby="documents-title">
-        <div class="section-heading"><div><p class="eyebrow">YOUR LIBRARY, AT YOUR PACE</p><h2 id="documents-title" tabindex="-1">Documents</h2></div><span class="badge">Manual · read only</span></div>
+        <div class="section-heading"><div><p class="eyebrow">YOUR LIBRARY, AT YOUR PACE</p><h2 id="documents-title" tabindex="-1">Documents</h2></div><span class="badge">Manual tools</span></div>
         <p class="lede section-intro">Explore Send to Kindle personal documents using your saved Amazon device connection.</p>
         <p id="documents-connection" class="note" role="status" hidden>Connect Kindle in Connections before loading documents or reading native progress.</p>
         <section class="panel document-panel native-probe" aria-labelledby="native-probe-title">
@@ -67,6 +67,21 @@
           <form id="native-probe-form" aria-busy="false"><label for="native-asin">Amazon document ID (ASIN / PDOC ID)</label><input id="native-asin" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="10" pattern="[A-Za-z0-9]{10}|[A-Za-z0-9]{32}" aria-describedby="native-probe-help" required><p id="native-probe-help" class="fine">Use the complete 10 or 32 letter/digit ID. Choosing a document only fills this field; it never reads progress.</p><button id="native-probe-button" type="submit">Read native progress (experimental)</button></form>
           <p id="native-feedback" class="feedback" role="status" aria-live="polite"></p>
           <section id="native-result" class="source" hidden aria-labelledby="native-result-title"><h4 id="native-result-title">Read-only progress preview</h4><dl><dt>Requested ASIN / PDOC ID</dt><dd id="native-result-asin"></dd><dt>Raw provider location (exact)</dt><dd id="native-location"></dd><dt>Provider location representation</dt><dd id="native-location-kind"></dd><dt>Content type</dt><dd id="native-content-type"></dd><dt>Provider record type</dt><dd id="native-record-type"></dd><dt>Provider creation time (not a local reading event)</dt><dd id="native-creation-time"></dd><dt>Observed at (UTC, server observation)</dt><dd id="native-observed-at"></dd></dl><p>This is an Amazon location, not a percentage or KOReader position. Nothing was written or synced.</p></section>
+        </section>
+        <section class="panel document-panel" aria-labelledby="sync-preview-title">
+          <h3 id="sync-preview-title">Manual sync preview</h3>
+          <p>Compare the selected Amazon document ID above with an explicitly entered KOReader document identifier. This is a read-only preflight, not a sync.</p>
+          <form id="sync-preview-form" aria-busy="false"><label for="sync-document">KOReader document identifier</label><input id="sync-document" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="sync-document-help" required><p id="sync-document-help" class="fine">KOReader binary document identifier, not title/ASIN.</p><button id="sync-preview-button" type="submit">Preview sync</button></form>
+          <p id="sync-feedback" class="feedback" role="status" aria-live="polite">No preview requested.</p>
+          <section id="sync-result" class="source" hidden aria-labelledby="sync-result-title"><h4 id="sync-result-title">Read-only comparison</h4><dl><dt>Native source (raw location)</dt><dd id="sync-source"></dd><dt>KOSync target (observed progress)</dt><dd id="sync-target"></dd><dt>Observed at (UTC, server)</dt><dd id="sync-observed"></dd></dl><ul id="sync-blocked"></ul></section>
+          <p class="fine">This preview cannot write: native locations do not yet have a verified KOReader position mapping. Automatic sync is not implemented.</p>
+        </section>
+        <section class="panel document-panel" aria-labelledby="manual-title">
+          <h3 id="manual-title">Manual write to KOReader/Grimmory</h3>
+          <p>Enter your own confirmed local KOReader position. It is not validated against an EPUB and is not derived from Kindle cloud progress. Automatic sync is off.</p>
+          <form id="manual-form"><label for="manual-document">KOReader document identifier</label><input id="manual-document" type="text" maxlength="256" autocomplete="off" autocapitalize="none" spellcheck="false" required><p class="fine">1–256 ASCII letters, digits or underscores.</p><label for="manual-progress">Local KOReader locator</label><textarea id="manual-progress" required autocomplete="off" spellcheck="false"></textarea><p class="fine">At most 16 KiB UTF-8; no control characters.</p><label for="manual-percentage">Fraction of book (0 to 1, not percent)</label><input id="manual-percentage" type="number" min="0" max="1" step="any" required inputmode="decimal"><button id="manual-prepare" type="submit">Prepare manual write</button></form>
+          <p id="manual-feedback" class="feedback" role="status" aria-live="polite"></p>
+          <section id="manual-plan" hidden><h4>Review before writing</h4><p>Preparing only reads the target; it does not write. The plan expires after two minutes.</p><dl><dt>Document</dt><dd id="manual-target"></dd><dt>Desired local position</dt><dd id="manual-desired"></dd><dt>Current target position</dt><dd id="manual-before"></dd><dt>Expires</dt><dd id="manual-expiry"></dd></dl><ul id="manual-warnings"></ul><label><input id="manual-ack" type="checkbox"> I confirmed this is the matching book and local position. Grimmory may update book status, last-read/finished time, configured Hardcover and file progress.</label><div id="manual-init-wrap" hidden><label><input id="manual-init" type="checkbox"> Allow initialization; the matching book must already be imported. A 404 does not prove the book exists.</label></div><button id="manual-commit" type="button" disabled>Confirm and write</button></section>
         </section>
         <p id="native-reading-note" class="fine section-intro">Native reading remains experimental and document-specific. Reads are manual and read-only; a successful read applies only to that document at that time. The raw location has no established display units or KOReader conversion. Native writes and automatic native sync are not available.</p>
       </section>
@@ -87,6 +102,6 @@
     </section>
     <p id="startup" class="startup" role="status">Opening your reading desk…</p>
   </main>
-  <footer class="shell footer">A place to explore your reading. <span>No progress writes. No automatic native sync.</span></footer>
+  <footer class="shell footer">A place to explore your reading. <span>Manual writes require confirmation. No automatic native sync.</span></footer>
 </body>
 </html>

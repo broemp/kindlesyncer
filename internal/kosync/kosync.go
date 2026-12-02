@@ -31,15 +31,20 @@ type Progress struct {
 	Timestamp  *float64 `json:"timestamp"`
 }
 type WriteResult struct {
-	Document  string  `json:"document"`
-	Timestamp float64 `json:"timestamp"`
+	// Document is the server echo for standard acknowledgements; for Grimmory it is the associated request value.
+	Document        string   `json:"document"`
+	Timestamp       *float64 `json:"timestamp"`
+	Acknowledgement string   `json:"acknowledgement"`
 }
 
 var (
 	ErrAuthentication = errors.New("kosync authentication failed")
 	ErrTransient      = errors.New("kosync transient failure")
 	ErrProtocol       = errors.New("kosync protocol failure")
-	documentRE        = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	// ErrNotFound is specific to an HTTP 404 on a progress GET. It does not
+	// distinguish a missing book from missing progress.
+	ErrNotFound = errors.New("kosync progress not found")
+	documentRE  = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 )
 
 type Client struct {
@@ -93,8 +98,8 @@ func (c *Client) request(ctx context.Context, method, path string, payload any, 
 	return c.requestWithBody(ctx, method, path, payload, auth, nil)
 }
 
-// requestWithBody optionally retains the bounded original JSON for auth-only
-// member validation. The shared map decoder and other requests are unchanged.
+// requestWithBody optionally retains the bounded original JSON for member
+// validation. The shared map decoder and other requests are unchanged.
 func (c *Client) requestWithBody(ctx context.Context, method, path string, payload any, auth bool, responseBody *[]byte) (map[string]json.RawMessage, error) {
 	var body io.Reader
 	if payload != nil {
@@ -136,6 +141,8 @@ func (c *Client) requestWithBody(ctx context.Context, method, path string, paylo
 		return nil, ErrAuthentication
 	case res.StatusCode == 429 || res.StatusCode >= 500 && res.StatusCode <= 599:
 		return nil, ErrTransient
+	case res.StatusCode == http.StatusNotFound && method == http.MethodGet && strings.HasPrefix(path, "/syncs/progress/"):
+		return nil, ErrNotFound
 	case res.StatusCode != 200:
 		return nil, ErrProtocol
 	}
@@ -309,13 +316,24 @@ func (c *Client) ReadProgress(ctx context.Context, document string) (*Progress, 
 	}
 	return &Progress{doc, p, pct, d, id, t}, nil
 }
+
+// WriteProgress sends one write without retrying. Errors are unreconciled, not
+// definitive failures: the mutation may have applied. Future callers must not
+// retry blindly; reconcile by reading. An acknowledgement does not prove device
+// navigation or a complete sync.
 func (c *Client) WriteProgress(ctx context.Context, document, progress string, percentage float64) (*WriteResult, error) {
 	if !documentRE.MatchString(document) || progress == "" || math.IsNaN(percentage) || math.IsInf(percentage, 0) || percentage < 0 || percentage > 1 {
 		return nil, errors.New("invalid progress input")
 	}
-	m, e := c.request(ctx, "PUT", "/syncs/progress", map[string]any{"document": document, "progress": progress, "percentage": percentage, "device": c.device, "device_id": c.deviceID}, true)
+	var body []byte
+	m, e := c.requestWithBody(ctx, "PUT", "/syncs/progress", map[string]any{"document": document, "progress": progress, "percentage": percentage, "device": c.device, "device_id": c.deviceID}, true, &body)
 	if e != nil {
 		return nil, e
+	}
+	_, hasDocument := m["document"]
+	_, hasTimestamp := m["timestamp"]
+	if !hasDocument && !hasTimestamp && grimmoryWriteAck(body) {
+		return &WriteResult{Document: document, Acknowledgement: "grimmory_status"}, nil
 	}
 	doc, ok := str(m["document"])
 	if !ok || doc != document {
@@ -325,5 +343,26 @@ func (c *Client) WriteProgress(ctx context.Context, document, progress string, p
 	if !ok {
 		return nil, ErrProtocol
 	}
-	return &WriteResult{doc, t}, nil
+	return &WriteResult{Document: doc, Timestamp: &t, Acknowledgement: "standard"}, nil
+}
+
+// grimmoryWriteAck inspects original members so duplicate decoded keys cannot
+// be hidden by map decoding.
+func grimmoryWriteAck(body []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(body))
+	if token, err := d.Token(); err != nil || token != json.Delim('{') {
+		return false
+	}
+	if field, err := d.Token(); err != nil || field != "status" {
+		return false
+	}
+	var status string
+	if d.Decode(&status) != nil || status != "progress updated" || d.More() {
+		return false
+	}
+	if token, err := d.Token(); err != nil || token != json.Delim('}') {
+		return false
+	}
+	var extra any
+	return d.Decode(&extra) == io.EOF
 }

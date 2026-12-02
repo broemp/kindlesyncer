@@ -15,6 +15,7 @@ class Node {
   set innerHTML(_) { throw new Error("HTML injection sink used"); }
   get lastElementChild() { return this.children.at(-1); }
   append(...nodes) { nodes.forEach(node => { node.parent = this; this.children.push(node); }); }
+  appendChild(node) { this.append(node); return node; }
   replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
   addEventListener(event, callback) { this.events[event] = callback; }
   setAttribute(name, value) { this[name] = String(value); }
@@ -65,7 +66,7 @@ async function app(options = {}) {
     throw new Error("Unexpected synthetic request: " + key);
   };
   const navigations = [], intervals = [], windowEvents = {}, confirmations = [];
-  vm.runInNewContext(source, { document, fetch, URL, TextEncoder, window: { addEventListener: (name, fn) => { windowEvents[name] = fn; }, location: { origin: "https://desk.example", assign: value => navigations.push(value) } }, setInterval: fn => { intervals.push(fn); }, confirm: message => { confirmations.push(message); return options.confirm !== false; } });
+  vm.runInNewContext(source, { document, fetch, URL, TextEncoder, window: { addEventListener: (name, fn) => { windowEvents[name] = fn; }, location: { origin: "https://desk.example", assign: value => navigations.push(value) } }, setTimeout: (fn, delay) => { const timer = setTimeout(fn, delay); timer.unref(); return timer; }, clearTimeout, setInterval: fn => { intervals.push(fn); }, confirm: message => { confirmations.push(message); return options.confirm !== false; } });
   await flush();
   return { get, calls, enqueue, document, navigations, intervals, windowEvents, confirmations, setSession: data => { session = data; },
     async fire(id, event = "click") { const node = get(id); if (!node || !node.events[event]) throw new Error("Missing handler: " + id + " " + event); node.events[event]({ preventDefault() {} }); await flush(); },

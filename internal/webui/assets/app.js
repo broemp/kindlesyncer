@@ -6,10 +6,12 @@
   let auth = null, csrf = null, generation = 0, transaction = null, registrationGeneration = 0;
   let refreshing = false, sessionSnapshot = null, mutation = false, mappingDraft = [], mappingsLoaded = false, mappingUncertain = false;
   // Credential generation changes only at native/auth boundaries, not when choosing or reading a book.
-  let nativeGeneration = 0, nativeBusy = false, libraryBusy = false;
+  let nativeGeneration = 0, nativeBusy = false, libraryBusy = false, previewBusy = false, previewGeneration = 0;
   let libraryBooks = [], confirmedNativeMappings = null, observedNativeMappings = [], nativeChoices = [];
-  const registrationSavedText = "Device credentials saved; native progress access is not verified by registration. You can now explore Documents. Automatic sync, conversion and writes are not implemented.";
+  const registrationSavedText = "Device credentials saved; native progress access is not verified by registration. You can now explore Documents. Automatic sync, native conversion and native writes are not implemented.";
   let connectionGeneration = 0, kindleState = "unknown", kosyncState = "unknown", lastDiagnostic = null;
+  let manualGeneration = 0, manualCredentialGeneration = 0, manualPlan = null, manualPreparing = false, manualCommitting = false, manualTimer = null, manualUncertain = false;
+  const manualUnknown = "Outcome unknown: the write might already have applied. Review the target before another write; do not retry blindly.";
   const connectionStates = {
     not_configured: ["Not connected", "Add your existing KOSync account to get started."],
     configured: ["Saved · not verified", "Credentials saved, but the connection has not been verified."],
@@ -79,6 +81,8 @@
   }
   // Every authentication boundary invalidates ALL work and private UI, including failures/finally.
   function boundary() {
+    if (manualCommitting) manualUncertain = true;
+    clearManual(true);
     generation++; connectionGeneration++; csrf = null; refreshing = false; sessionSnapshot = null; mutation = false;
     kindleState = kosyncState = "unknown"; lastDiagnostic = null;
     navigate("connections", false);
@@ -95,7 +99,7 @@
     return generation;
   }
   function signedOut(message = "") {
-    boundary(); show("startup", false); show("login", !!auth); text("login-message", message);
+    boundary(); show("startup", false); show("login", !!auth); text("login-message", message + (manualUncertain ? " " + manualUnknown : ""));
   }
   async function api(path, options = {}, g = generation, token = csrf, current = () => true) {
     // Check credential-scoped work BEFORE handling a response (especially a stale 401).
@@ -130,6 +134,7 @@
       }
       const error = new Error(typeof data.error === "string" ? data.error : "Request failed. Please try again.");
       error.status = response.status;
+      error.writeAttempted = data.write_attempted;
       if (nativeErrorCodes.has(data.code) || registrationErrorCodes.has(data.code)) error.safeCode = data.code;
       if (path === "/api/connections/registration/library" && libraryErrorCodes.has(data.code)) {
         error.libraryCode = data.code;
@@ -144,7 +149,10 @@
     document.querySelectorAll("#desk button, #desk input, #desk textarea, #desk select, #login button").forEach(node => {
       if (node.id !== "logout") node.disabled = busy;
     });
-    const nativeWorking = nativeBusy || libraryBusy;
+    const nativeWorking = nativeBusy || libraryBusy || previewBusy;
+    $("sync-preview-button").disabled = busy || nativeWorking || kindleState === "not_registered";
+    $("sync-document").disabled = busy || nativeWorking;
+    $("sync-preview-form").setAttribute("aria-busy", String(previewBusy));
     $("native-probe-button").disabled = busy || nativeWorking || kindleState === "not_registered";
     text("native-probe-button", nativeBusy ? "Reading progress…" : "Read native progress (experimental)");
     text("native-library-load", libraryBusy ? "Loading documents…" : "Load Amazon documents");
@@ -155,6 +163,7 @@
     $("native-library-controls").setAttribute("aria-busy", String(libraryBusy));
     $("mapping-save").disabled = busy || !mappingsLoaded || mappingUncertain;
     $("mapping-add").disabled = busy || !mappingsLoaded || mappingDraft.length >= 100;
+    updateManual();
   }
   async function runMutation(feedback, action, g = generation) {
     if (mutation || (!csrf && feedback !== "login-message")) return;
@@ -300,7 +309,7 @@
     if (new URL(url).protocol !== "https:") throw new Error("Use an HTTPS server URL.");
     const type = $("credential-type").value;
     if (!["password", "key"].includes(type)) throw new Error("Choose password or reusable key.");
-    const body = { url, username, [type]: credential }; connectionGeneration++;
+    const body = { url, username, [type]: credential }; connectionGeneration++; manualCredentialGeneration++; clearSyncPreview(); clearManual(false);
     await api("/api/connections/kosync", { method: "PUT", body: JSON.stringify(body) }, g); guard(g); text("kosync-feedback", "Credentials saved."); await loadConnections(g); guard(g);
   }); });
   $("kosync-test").addEventListener("click", () => runMutation("kosync-feedback", async g => {
@@ -320,7 +329,7 @@
   $("kosync-disconnect").addEventListener("click", () => {
     if (!confirm("Remove local KOReader credentials? This does not delete your KOSync account or remote progress.")) return;
     runMutation("management-feedback", async g => {
-      connectionGeneration++; text("kosync-feedback", ""); ["credential", "url", "username"].forEach(id => { $(id).value = ""; });
+      connectionGeneration++; manualCredentialGeneration++; clearSyncPreview(); clearManual(false); text("kosync-feedback", ""); ["credential", "url", "username"].forEach(id => { $(id).value = ""; });
       await api("/api/connections/kosync", { method: "DELETE" }, g); guard(g);
       text("management-feedback", "Local KOReader credentials removed. Your remote account is unchanged."); await loadConnections(g); guard(g);
     });
@@ -367,8 +376,15 @@
     show("native-result", false);
     ["native-result-asin", "native-location", "native-location-kind", "native-content-type", "native-record-type", "native-creation-time", "native-observed-at", "native-feedback"].forEach(id => text(id, ""));
   }
+  function clearSyncPreview() {
+    previewGeneration++; previewBusy = false; $("sync-document").value = ""; clearSyncResult();
+  }
+  function clearSyncResult() {
+    show("sync-result", false); text("sync-feedback", "No preview requested.");
+    ["sync-source", "sync-target", "sync-observed"].forEach(id => text(id, "")); $("sync-blocked").replaceChildren();
+  }
   function clearNativeProbe(keepDiagnostic = false) {
-    nativeGeneration++; nativeBusy = false; libraryBusy = false;
+    clearSyncPreview(); nativeGeneration++; nativeBusy = false; libraryBusy = false;
     if (!keepDiagnostic) lastDiagnostic = null;
     renderDiagnostics();
     confirmedNativeMappings = null; observedNativeMappings = []; clearNativeLibrary();
@@ -405,20 +421,20 @@
     $("native-selection-details").open = false; show("native-selection-details", false);
   }
   $("native-book").addEventListener("change", () => {
-    if (!csrf || mutation || nativeBusy || libraryBusy) return;
+    if (!csrf || mutation || nativeBusy || libraryBusy || previewBusy) return;
     const book = nativeChoices.find((_, index) => String(index) === $("native-book").value);
     if (!book || !nativeAsinSupported(book.asin)) return;
-    $("native-asin").value = book.asin; clearNativeResult();
+    $("native-asin").value = book.asin; clearNativeResult(); clearSyncResult();
     text("native-selection", book.source + ": " + (book.title || "Untitled document") + " — ASIN: " + book.asin);
     $("native-selection-details").open = false; show("native-selection-details", true);
     text("native-choice-feedback", "Document selected. Ready to read.");
   });
   $("native-asin").addEventListener("input", () => {
-    if (nativeBusy || libraryBusy || mutation) return;
-    $("native-book").value = ""; clearNativeSelection(); clearNativeResult();
+    if (nativeBusy || libraryBusy || previewBusy || mutation) return;
+    $("native-book").value = ""; clearNativeSelection(); clearNativeResult(); clearSyncResult();
   });
   $("native-library-load").addEventListener("click", async () => {
-    if (!csrf || mutation || nativeBusy || libraryBusy || kindleState === "not_registered") return;
+    if (!csrf || mutation || nativeBusy || libraryBusy || previewBusy || kindleState === "not_registered") return;
     const g = generation, n = nativeGeneration; clearNativeLibrary();
     libraryBusy = true; setBusy(mutation); text("native-library-feedback", "Loading Amazon documents…");
     try {
@@ -436,6 +452,82 @@
       if (g === generation && n === nativeGeneration) { libraryBusy = false; setBusy(mutation); }
     }
   });
+  $("sync-document").addEventListener("input", clearSyncResult);
+  function updateManual() {
+    const valid = manualPlan && Date.now() < manualPlan.expiry && manualPlan.g === generation && manualPlan.c === manualCredentialGeneration;
+    $("manual-prepare").disabled = mutation || manualPreparing || manualCommitting || !csrf;
+    $("manual-commit").disabled = mutation || manualPreparing || manualCommitting || !valid || !$("manual-ack").checked || (manualPlan && manualPlan.init && !$("manual-init").checked);
+  }
+  function clearManual(personal) {
+    manualGeneration++; manualPlan = null; manualPreparing = false;
+    if (manualTimer) clearTimeout(manualTimer); manualTimer = null;
+    $("manual-ack").checked = false; $("manual-init").checked = false; show("manual-plan", false);
+    ["manual-target", "manual-desired", "manual-before", "manual-expiry"].forEach(id => text(id, ""));
+    $("manual-warnings").replaceChildren();
+    if (personal) ["manual-document", "manual-progress", "manual-percentage"].forEach(id => { $(id).value = ""; });
+    if (manualCommitting) { manualUncertain = true; text("manual-feedback", manualUnknown); }
+    else text("manual-feedback", "");
+    updateManual();
+  }
+  for (const id of ["manual-document", "manual-progress", "manual-percentage"]) $(id).addEventListener("input", () => clearManual(false));
+  for (const id of ["manual-ack", "manual-init"]) $(id).addEventListener("change", updateManual);
+  $("manual-form").addEventListener("submit", async e => {
+    e.preventDefault(); if (!csrf || mutation || manualPreparing || manualCommitting) return;
+    clearManual(false);
+    const documentID = $("manual-document").value, progress = $("manual-progress").value, raw = $("manual-percentage").value, percentage = Number(raw);
+    if (!/^[A-Za-z0-9_]{1,256}$/.test(documentID) || !progress.trim() || /[\u0000-\u001f\u007f-\u009f]/.test(progress) || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(progress) || new TextEncoder().encode(progress).length > 16384 || raw === "" || !Number.isFinite(percentage) || percentage < 0 || percentage > 1) { text("manual-feedback", "Enter a valid document, local locator and fraction from 0 to 1."); return; }
+    const g = generation, c = manualCredentialGeneration, m = manualGeneration;
+    manualPreparing = true; updateManual(); text("manual-feedback", "Reading target for review…");
+    try {
+      const data = await api("/api/sync/manual/prepare", { method: "POST", body: JSON.stringify({ document: documentID, progress, percentage }) }, g, csrf, () => m === manualGeneration && c === manualCredentialGeneration);
+      const expiry = Date.parse(data.expires_at);
+      if (typeof data.plan_token !== "string" || !data.plan_token || data.source_kind !== "USER_CONFIRMED_LOCAL_POSITION" || data.document !== documentID || data.progress !== progress || data.percentage !== percentage || !["present", "not_found"].includes(data.target_state) || typeof data.requires_initialize !== "boolean" || !Array.isArray(data.warnings) || !Number.isFinite(expiry) || expiry <= Date.now()) throw new Error("Invalid plan");
+      manualPlan = { token: data.plan_token, expiry, g, c, init: data.requires_initialize };
+      text("manual-target", documentID); text("manual-desired", progress + " · fraction " + percentage);
+      text("manual-before", data.before === null ? "No target progress found" : JSON.stringify(data.before)); text("manual-expiry", data.expires_at);
+      for (const warning of data.warnings) { if (typeof warning === "string") { const li = document.createElement("li"); li.textContent = warning; $("manual-warnings").appendChild(li); } }
+      show("manual-init-wrap", data.requires_initialize); show("manual-plan", true); text("manual-feedback", "Review the target and local position before confirming.");
+      manualTimer = setTimeout(() => { if (m === manualGeneration) { clearManual(false); text("manual-feedback", "Plan expired. Prepare again."); } }, Math.max(0, expiry - Date.now()));
+    } catch (error) { if (g === generation && m === manualGeneration && c === manualCredentialGeneration && !(error instanceof StaleRequest)) text("manual-feedback", "Prepare unavailable. No write was attempted. Check the inputs and target connection."); }
+    finally { if (m === manualGeneration) { manualPreparing = false; updateManual(); } }
+  });
+  $("manual-commit").addEventListener("click", async () => {
+    updateManual(); if ($("manual-commit").disabled || !manualPlan) return;
+    const plan = manualPlan, m = manualGeneration, token = plan.token, allow = $("manual-init").checked;
+    manualPlan = null; if (manualTimer) clearTimeout(manualTimer); manualTimer = null;
+    manualCommitting = true; updateManual(); text("manual-feedback", "Writing once and checking the target…");
+    try {
+      const data = await api("/api/sync/manual/commit", { method: "POST", body: JSON.stringify({ plan_token: token, allow_initialize: allow }) }, plan.g, csrf, () => m === manualGeneration && plan.c === manualCredentialGeneration);
+      if (data.state === "verified") text("manual-feedback", "Verified: a target GET observed the requested position. This does not verify a device pull or navigation." + (data.uncertain_write_ack ? " The write acknowledgement was uncertain." : "") + (data.acknowledgement === "grimmory_status" ? " Grimmory's acknowledgement does not supply a write time." : ""));
+      else if (data.state === "already_current") text("manual-feedback", "Already current: the unchanged target matched; no write was made.");
+      else { manualUncertain = true; text("manual-feedback", manualUnknown); }
+    } catch (error) {
+      if (plan.g === generation && m === manualGeneration && plan.c === manualCredentialGeneration && !(error instanceof StaleRequest)) {
+        if (error.writeAttempted !== false) { manualUncertain = true; text("manual-feedback", manualUnknown); }
+        else text("manual-feedback", "Write was not attempted or the plan is unavailable. Prepare a new plan after reviewing the target.");
+      } else manualUncertain = true;
+    } finally { manualCommitting = false; if (m === manualGeneration) { show("manual-plan", false); updateManual(); } else { updateManual(); if (plan.g !== generation && manualUncertain) text("login-message", manualUnknown); } }
+  });
+  $("sync-preview-form").addEventListener("submit", async e => {
+    e.preventDefault(); if (!csrf || mutation || nativeBusy || libraryBusy || previewBusy || kindleState === "not_registered") return;
+    const nativeID = $("native-asin").value, documentID = $("sync-document").value; clearSyncResult();
+    if (!nativeAsinSupported(nativeID) || documentID.length < 1 || documentID.length > 512 || /[^A-Za-z0-9_]/.test(documentID)) { text("sync-feedback", "Enter a complete native ID and a valid KOReader document identifier."); return; }
+    const g = generation, n = nativeGeneration, p = previewGeneration;
+    previewBusy = true; setBusy(mutation); text("sync-feedback", "Reading both positions…");
+    try {
+      const data = await api("/api/sync/preview", { method: "POST", body: JSON.stringify({ native_document_id: nativeID, kosync_document: documentID }) }, g, csrf, () => n === nativeGeneration && p === previewGeneration);
+      if (data.mode !== "manual" || data.direction !== "kindle_to_kosync" || data.eligible !== false || data.writes_enabled !== false || !data.source || typeof data.source.location !== "string" || !Array.isArray(data.blocked_reasons) || typeof data.observed_at !== "string") throw new Error("Unsupported preview response.");
+      text("sync-source", data.source.location + " (" + data.source.location_kind + "; " + data.source.record_type + "; observed " + data.source.observed_at + ")");
+      text("sync-target", data.target === null ? "No progress returned." : data.target && typeof data.target.progress === "string" ? data.target.progress + " (provider percentage: " + data.target.percentage + ")" : "No supported target progress.");
+      text("sync-observed", data.observed_at);
+      for (const reason of data.blocked_reasons) {
+        if (reason.code === "native_location_unmapped") $("sync-blocked").append(element("li", "", "Native location has no verified KOReader mapping."));
+        if (reason.code === "pairing_unverified") $("sync-blocked").append(element("li", "", "The identifiers have not been verified as the same book and edition."));
+      }
+      show("sync-result", true); text("sync-feedback", "Preview complete. No progress was written.");
+    } catch (e) { if (g === generation && n === nativeGeneration && p === previewGeneration && !(e instanceof StaleRequest)) text("sync-feedback", "Preview unavailable. Check your connections and identifiers before trying again. No progress was written."); }
+    finally { if (g === generation && n === nativeGeneration && p === previewGeneration) { previewBusy = false; setBusy(mutation); } }
+  });
   function confirmNativeMappings(books, n) {
     if (n !== nativeGeneration) return;
     confirmedNativeMappings = mappingChoices(books); renderNativeChoices();
@@ -449,7 +541,7 @@
     text("native-observed-at", data.observed_at); show("native-result", true);
   }
   $("native-probe-form").addEventListener("submit", async e => {
-    e.preventDefault(); if (!csrf || mutation || nativeBusy || libraryBusy || kindleState === "not_registered") return;
+    e.preventDefault(); if (!csrf || mutation || nativeBusy || libraryBusy || previewBusy || kindleState === "not_registered") return;
     const asin = $("native-asin").value; clearNativeResult();
     if (!nativeAsinSupported(asin)) { text("native-feedback", "Enter a 10 or 32 character document identifier using ASCII letters or digits."); return; }
     const g = generation, n = nativeGeneration;

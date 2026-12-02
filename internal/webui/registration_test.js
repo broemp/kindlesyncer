@@ -64,7 +64,7 @@ async function run() {
   assert.deepEqual(ui.completions()[0].body, { transaction_id: "us-transaction", landing_url: "https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=synthetic" });
   assert.equal(ui.get("landing-url").value, "");
   assert.match(ui.get("registration-feedback").textContent, /native progress access is not verified by registration/);
-  assert.match(ui.get("registration-feedback").textContent, /Automatic sync, conversion and writes are not implemented/);
+  assert.match(ui.get("registration-feedback").textContent, /Automatic sync, native conversion and native writes are not implemented/);
   assert.match(ui.get("registration").textContent, /Amazon.com \(US\)/);
 
   for (const value of invalidLinks) {

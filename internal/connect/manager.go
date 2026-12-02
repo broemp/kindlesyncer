@@ -77,6 +77,7 @@ type Manager struct {
 	nativeGeneration uint64
 	nativeUntil      time.Time
 	libraryUntil     time.Time
+	manualPlans      map[[32]byte]manualPlan // bounded, expiring, session/generation-bound RAM only
 }
 
 var ErrUnavailable = errors.New("connection is not available")
