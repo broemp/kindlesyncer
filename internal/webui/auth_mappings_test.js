@@ -8,8 +8,8 @@ async function loginB(ui) {
   assert.equal(ui.get("desk").hidden, false);
 }
 function assertCleared(ui) {
-  for (const id of ["token", "cookie", "device-token", "credential", "url", "username", "asin", "landing-url", "native-asin"]) assert.equal(ui.get(id).value, "", id + " cleared");
-  for (const id of ["identity-issuer", "identity-subject", "amazon-message", "kosync-message", "amazon-feedback", "kosync-feedback", "registration", "registration-feedback", "poll-status", "mappings-current"]) assert.equal(ui.get(id).textContent, "", id + " cleared");
+  for (const id of ["token", "credential", "url", "username", "landing-url", "native-asin"]) assert.equal(ui.get(id).value, "", id + " cleared");
+  for (const id of ["identity-issuer", "identity-subject", "amazon-message", "kosync-message", "management-feedback", "kosync-feedback", "registration", "registration-feedback", "poll-status", "mappings-current"]) assert.equal(ui.get(id).textContent, "", id + " cleared");
   assert.equal(ui.get("native-library-books").textContent, ""); assert.equal(ui.get("native-library-feedback").textContent, ""); assert.equal(ui.get("native-library-observed").textContent, "");
   assert.equal(ui.get("native-library-controls")["aria-busy"], "false"); assert.equal(ui.get("native-book").descendants().filter(node => node.tagName === "option").length, 1);
   assert.equal(ui.get("native-result").hidden, true); assert.equal(ui.get("native-probe-form")["aria-busy"], "false");
@@ -63,7 +63,7 @@ async function isolationTests() {
   for (const outcome of ["success", "401", "error", "network", "json"]) {
     for (const path of ["/api/session", "/api/books", "/api/status", "/api/connections"]) {
       const ui = await app(); const pending = deferred(); ui.enqueue("GET " + path, () => pending.promise); await ui.fire("refresh");
-      ui.get("cookie").value = "old-cookie"; ui.get("url").value = "https://old-provider.example"; ui.get("username").value = "old-user";
+      ui.get("credential").value = "old-password"; ui.get("url").value = "https://old-provider.example"; ui.get("username").value = "old-user";
       await ui.fire("logout"); assertCleared(ui); await loginB(ui);
       const before = [ui.get("books").textContent, ui.get("books-message").textContent, ui.get("poll-status").textContent, ui.get("connections-message").textContent];
       if (outcome === "network") pending.reject(new Error("OLD A NETWORK ERROR"));
@@ -73,22 +73,22 @@ async function isolationTests() {
       assert.equal(ui.get("desk").hidden, false, path + " late " + outcome + " must not sign B out");
       assert.deepEqual([ui.get("books").textContent, ui.get("books-message").textContent, ui.get("poll-status").textContent, ui.get("connections-message").textContent], before);
       assert.equal(ui.get("refresh").disabled, false);
-      await ui.fire("kosync-test"); assert.equal(ui.calls.at(-2).init.headers["X-CSRF-Token"], "csrf-B");
+      await ui.fire("kosync-test"); assert.equal(ui.calls.filter(call => call.path === "/api/connections/kosync/test").at(-1).init.headers["X-CSRF-Token"], "csrf-B");
     }
   }
-  for (const [form, route, event] of [["amazon-form", "PUT /api/connections/amazon", "submit"], ["kosync-form", "PUT /api/connections/kosync", "submit"], ["amazon-test-form", "POST /api/connections/amazon/test", "submit"], ["kosync-test", "POST /api/connections/kosync/test", "click"], ["amazon-disconnect", "DELETE /api/connections/amazon", "click"], ["registration-start", "POST /api/amazon/registration/start", "submit"], ["registration-complete", "POST /api/amazon/registration/complete", "submit"], ["registration-delete", "DELETE /api/amazon/registration", "click"]]) {
+  for (const [form, route, event] of [["kosync-form", "PUT /api/connections/kosync", "submit"], ["kosync-test", "POST /api/connections/kosync/test", "click"], ["kosync-disconnect", "DELETE /api/connections/kosync", "click"], ["registration-start", "POST /api/amazon/registration/start", "submit"], ["registration-complete", "POST /api/amazon/registration/complete", "submit"], ["registration-delete", "DELETE /api/amazon/registration", "click"]]) {
     for (const outcome of ["success", "401", "network"]) {
       const ui = await app(); ui.get("registration-consent").checked = true;
       if (form === "registration-complete") await ui.submit("registration-start");
       const pending = deferred(); ui.enqueue(route, () => pending.promise);
-      ui.get("cookie").value = "A-secret"; ui.get("device-token").value = "A-token"; ui.get("credential").value = "A-password"; ui.get("url").value = "https://provider.example"; ui.get("username").value = "A-user"; ui.get("landing-url").value = "https://www.amazon.de/ap/maplanding?synthetic=1";
+      ui.get("credential").value = "A-password"; ui.get("url").value = "https://provider.example"; ui.get("username").value = "A-user"; ui.get("landing-url").value = "https://www.amazon.de/ap/maplanding?synthetic=1";
       await ui.fire(form, event); assert.equal(ui.get("refresh").disabled, true); assert.equal(ui.get("logout").disabled, false);
       await ui.fire("logout"); assertCleared(ui); await loginB(ui);
       const calls = ui.calls.length;
       if (outcome === "network") pending.reject(new Error("OLD MUTATION ERROR"));
       else pending.resolve(reply({ transaction_id: "OLD-A-TRANSACTION", marketplace: "de", login_url: "https://www.amazon.de/ap/signin?synthetic=old", error: "OLD MUTATION ERROR" }, outcome === "401" ? 401 : 200));
       await flush(); assert.equal(ui.get("desk").hidden, false); assert.equal(ui.get("registration-link").href, undefined); assert.equal(ui.calls.length, calls, "stale mutation cannot chain a new B request");
-      for (const id of ["amazon-feedback", "kosync-feedback", "registration-feedback"]) assert.equal(ui.get(id).textContent, "");
+      for (const id of ["management-feedback", "kosync-feedback", "registration-feedback"]) assert.equal(ui.get(id).textContent, "");
       assert.equal(ui.get("refresh").disabled, false);
     }
   }
@@ -104,11 +104,11 @@ async function isolationTests() {
       const switched = await app({ mode: "oidc", books: [book()] }); const old = deferred();
       if (path === "/api/mappings") { switched.enqueue("PUT /api/mappings", () => old.promise); await switched.submit("mapping-form"); }
       else { switched.enqueue("GET " + path, () => old.promise); await switched.fire("refresh"); }
-      switched.get("registration-consent").checked = true; switched.get("cookie").value = "A-cookie";
+      switched.get("registration-consent").checked = true; switched.get("credential").value = "A-password";
       switched.setSession({ csrf_token: "csrf-B", mode: "oidc", identity: { issuer: "https://issuer.example", subject: "subject-B" } });
       switched.enqueue("GET /api/mappings", reply({ books: [book("B-mapping")] }));
       switched.document.events.visibilitychange(); await flush();
-      assert.equal(switched.get("identity-subject").textContent, "subject-B"); assert.equal(switched.get("cookie").value, ""); assert.equal(switched.get("registration-consent").checked, false); assert.equal(switched.get("mapping-0-id").value, "B-mapping");
+      assert.equal(switched.get("identity-subject").textContent, "subject-B"); assert.equal(switched.get("credential").value, ""); assert.equal(switched.get("registration-consent").checked, false); assert.equal(switched.get("mapping-0-id").value, "B-mapping");
       if (outcome === "network") old.reject(new Error("A session error")); else old.resolve(reply({ csrf_token: "csrf-A", mode: "oidc", identity: { issuer: "https://issuer.example", subject: "subject-A" }, books: [book("A-mapping")] }, outcome === "401" ? 401 : 200));
       await flush(); assert.equal(switched.get("identity-subject").textContent, "subject-B"); assert.equal(switched.get("mapping-0-id").value, "B-mapping"); assert.equal(switched.get("desk").hidden, false); assert.equal(switched.get("refresh").disabled, false);
     }

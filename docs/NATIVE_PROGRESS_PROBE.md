@@ -2,7 +2,7 @@
 
 ## Purpose and current status
 
-The manual probe checks whether a user's saved experimental device credentials can read a personal-document progress record. It is **not sync**, a locator converter, a purchased-book compatibility claim or a native write implementation. Independent execution passed127 top-level+321 subtests/race/vet/static builds/Node and integrated TLS/mock-OIDC Chromium tests; focused source review closed. Deployed commit `248d2b4…` includes the catalog correction; the 32-character manual progress candidate is not yet deployed; see [deployment](DEPLOYMENT.md) for the full image/manifest and preservation record. Real saved-credential authorization remains a human probe, not an automated-test claim.
+The manual probe checks whether a user's saved experimental device credentials can read a personal-document progress record. It is **not sync**, a locator converter, a purchased-book compatibility claim or a native write implementation. Independent execution passed127 top-level+321 subtests/race/vet/static builds/Node and integrated TLS/mock-OIDC Chromium tests; focused source review closed. Deployed commit `1bb8b0c…` includes 32-character manual progress IDs; one human PDOC read succeeded without writing, but support remains document-specific; see [deployment](DEPLOYMENT.md) for the full image/manifest and preservation record. Real saved-credential authorization remains a human probe, not an automated-test claim.
 
 No local setup, credential export or second registration is needed. The deployed app's verified session selects the user and their encrypted vault. An operator must not select another tenant by guessed identity or extract a user's credentials to make the request.
 
@@ -10,7 +10,7 @@ No local setup, credential export or second registration is needed. The deployed
 
 1. Open https://kindlesyncer.broe.me/ locally and sign in with SSO if needed.
 2. Keep the existing saved device registration. Open its native-registration section.
-3. Enter the Amazon document ASIN for a **Send to Kindle / PDOC** document. The deployed probe accepts exactly 10 ASCII letters/digits. A candidate, pending review and deployment, also accepts exactly 32 ASCII letters/digits and preserves the entire value and case in the signed request; its 32-character native progress compatibility is unverified. The [document chooser](AMAZON_DOCUMENTS.md) fills this field without reading progress; the candidate enables supported 32-character choices. Unsupported formats remain visible and disabled. Mapping/config validation remains 10 characters.
+3. Enter the Amazon document ASIN for a **Send to Kindle / PDOC** document. The deployed probe accepts exactly 10 or 32 ASCII letters/digits and preserves the entire value and case in the signed request. One 32-character PDOC read succeeded, not a guarantee for other documents. The [document chooser](AMAZON_DOCUMENTS.md) fills this field without reading progress; supported 32-character choices are enabled. Unsupported formats remain visible and disabled. Mapping/config validation remains 10 characters.
 4. Explicitly select **Read native progress (experimental)**.
 5. Read the result in that session. No reading position is written anywhere. Do not re-register automatically after a failure.
 
@@ -28,7 +28,7 @@ Content-Type: application/json
 {"asin":"B012345678"}
 ```
 
-The ASIN above is synthetic. The API field remains `asin`; the candidate's 32-character support does not change the raw integer progress result. Body parsing is strict and bounded; no client-selected tenant or provider URL is accepted. A browser session and the existing Origin/CSRF checks are required; a global admin token is not an OIDC bypass.
+The ASIN above is synthetic. The API field remains `asin`; 32-character support does not change the raw integer progress result. Body parsing is strict and bounded; no client-selected tenant or provider URL is accepted. A browser session and the existing Origin/CSRF checks are required; a global admin token is not an OIDC bypass.
 
 Success includes:
 

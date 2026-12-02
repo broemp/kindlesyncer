@@ -8,7 +8,58 @@
   // Credential generation changes only at native/auth boundaries, not when choosing or reading a book.
   let nativeGeneration = 0, nativeBusy = false, libraryBusy = false;
   let libraryBooks = [], confirmedNativeMappings = null, observedNativeMappings = [], nativeChoices = [];
-  const registrationSavedText = "Device credentials saved. A manual experimental read probe is available; native progress access is not verified by registration. Automatic sync, conversion and writes are not implemented. Cloud Reader is separate and is not connected by registration.";
+  const registrationSavedText = "Device credentials saved; native progress access is not verified by registration. You can now explore Documents. Automatic sync, conversion and writes are not implemented.";
+  let connectionGeneration = 0, kindleState = "unknown", kosyncState = "unknown", lastDiagnostic = null;
+  const connectionStates = {
+    not_configured: ["Not connected", "Add your existing KOSync account to get started."],
+    configured: ["Saved · not verified", "Credentials saved, but the connection has not been verified."],
+    connected: ["Verified", "Your last connection check succeeded."],
+    needs_reauth: ["Needs attention", "The service rejected these credentials. Review your connection."],
+    challenge: ["Needs attention", "The service requires an additional sign-in check."],
+    cooldown: ["Please wait", "The service is temporarily limited. Try again later."],
+    unknown: ["Status unknown", "Status isn't available. Use Refresh status in Connections to try again."]
+  };
+  const diagnosticActions = {
+    "/api/connections/registration/library": "Load documents",
+    "/api/connections/registration/progress": "Read native progress",
+    "/api/amazon/registration/start": "Start registration",
+    "/api/amazon/registration/complete": "Complete registration",
+    "/api/amazon/registration": "Remove local registration",
+    "/api/connections/kosync": "Save or remove KOSync connection",
+    "/api/connections/kosync/test": "Test KOSync connection"
+  };
+  const nativeErrorCodes = new Set(["invalid_request", "invalid_asin", "session_required", "session_ended", "forbidden", "not_registered", "credentials_changed", "rate_limited", "invalid_credentials", "unauthorized", "redirect_rejected", "unavailable", "unsupported_response", "no_progress", "ambiguous_progress"].map(code => "native_" + code));
+  const registrationErrorCodes = new Set(["failed", "internal", "transaction_invalid", "url_invalid", "url_wrong_host", "marketplace_unsupported", "marketplace_mismatch", "url_wrong_path", "url_missing_code", "url_duplicate_parameter", "timeout", "canceled", "network", "redirect", "upstream_rejected", "response_malformed", "response_too_large", "amazon_error", "credentials_missing", "private_key_invalid", "request_invalid", "browser_session_required", "storage_key_unavailable", "consent_required", "start_failed", "session_expired", "capacity_reached", "session_ended", "storage_failed"].map(code => "registration_" + code));
+  function navigate(section, focus = true) {
+    for (const name of ["connections", "documents", "settings"]) {
+      show("view-" + name, name === section);
+      if (name === section) $("nav-" + name).setAttribute("aria-current", "page");
+      else $("nav-" + name).removeAttribute("aria-current");
+    }
+    if (focus) $(section + "-title").focus();
+  }
+  for (const name of ["connections", "documents", "settings"]) $("nav-" + name).addEventListener("click", () => navigate(name));
+  $("debug-open-documents").addEventListener("click", () => navigate("documents"));
+  function renderDiagnostics() {
+    const lines = ["KindleSyncer · safe diagnostics", "Kindle: " + kindleState, "KOSync: " + kosyncState];
+    if (lastDiagnostic) for (const [key, value] of Object.entries(lastDiagnostic)) lines.push(key + ": " + value);
+    else lines.push("No manual action yet.");
+    text("diagnostics", lines.join("\n"));
+  }
+  function updateNextAction() {
+    const missingKindle = kindleState === "not_registered", readyKindle = kindleState === "registered_unverified";
+    const reviewKosync = !["connected", "configured", "not_configured"].includes(kosyncState);
+    text("next-action", missingKindle ? "Connect Kindle to explore your personal documents." : !readyKindle ? "Your Kindle status is unavailable. Refresh status to try again, or open Settings for details." : kosyncState === "not_configured" ? "Next, add the KOSync account you use in KOReader." : reviewKosync ? "Your KOReader connection needs attention. Review its settings, or explore the read-only Kindle preview in Documents." : kosyncState === "configured" ? "Your KOReader credentials are saved but not verified. Review the connection details, or explore Documents." : "Ready to explore? Load documents or read a known document ID.");
+    text("next-button", missingKindle ? "Set up Kindle" : !readyKindle ? "Open Settings" : kosyncState === "not_configured" ? "Set up KOReader" : reviewKosync ? "Review KOReader" : "Open Documents");
+    $("next-button").disabled = mutation;
+    renderDiagnostics();
+  }
+  $("next-button").addEventListener("click", () => {
+    if (kindleState === "not_registered") { $("kindle-setup").open = true; $("registration-marketplace").focus(); }
+    else if (kindleState !== "registered_unverified") navigate("settings");
+    else if (!["connected", "configured"].includes(kosyncState)) { $("kosync-setup").open = true; $("url").focus(); }
+    else navigate("documents");
+  });
   // Only these fixed endpoint codes may be shown; never reflect arbitrary response codes.
   const libraryDiagnosticStages = new Set(["cookie_exchange", "cookie_schema", "csrf_page", "catalog_request", "catalog_schema"]);
   const libraryDiagnosticReasons = new Set(["invalid_json_object", "invalid_success", "success_false", "missing_items", "ambiguous_items", "invalid_wrapper", "invalid_items", "items_limit", "invalid_item", "invalid_asin", "duplicate_asin", "invalid_title"]);
@@ -28,15 +79,18 @@
   }
   // Every authentication boundary invalidates ALL work and private UI, including failures/finally.
   function boundary() {
-    generation++; csrf = null; refreshing = false; sessionSnapshot = null; mutation = false;
+    generation++; connectionGeneration++; csrf = null; refreshing = false; sessionSnapshot = null; mutation = false;
+    kindleState = kosyncState = "unknown"; lastDiagnostic = null;
+    navigate("connections", false);
+    ["kindle-setup", "kosync-setup", "connection-management", "advanced-tools", "legacy-observer"].forEach(id => { $(id).open = false; });
     clearRegistrationPending();
-    ["token", "cookie", "device-token", "credential", "url", "username", "asin"].forEach(id => { $(id).value = ""; });
+    ["token", "credential", "url", "username"].forEach(id => { $(id).value = ""; });
     $("credential-type").value = "password"; $("registration-marketplace").value = "de";
     $("registration-consent").checked = false;
-    ["identity-issuer", "identity-subject", "connections-message", "amazon-state", "amazon-message", "amazon-feedback", "kosync-state", "kosync-message", "kosync-feedback", "registration", "registration-feedback", "books-message", "poll-status", "mappings-message", "mappings-current"].forEach(id => text(id, ""));
+    ["identity-issuer", "identity-subject", "connections-message", "kindle-state", "management-feedback", "amazon-state", "amazon-message", "kosync-state", "kosync-message", "kosync-feedback", "registration", "registration-feedback", "books-message", "poll-status", "mappings-message", "mappings-current"].forEach(id => text(id, ""));
     $("identity").open = false; $("books").replaceChildren(); $("mapping-rows").replaceChildren();
     mappingDraft = []; mappingsLoaded = false; mappingUncertain = false;
-    show("identity", false); show("mappings", false); show("desk", false); show("login", false);
+    show("identity", false); show("mappings", false); show("desk", false); show("login", false); show("documents-connection", false);
     setBusy(false);
     return generation;
   }
@@ -57,12 +111,26 @@
     const response = await fetch(path, init); check();
     let data = {}; try { data = await response.json(); } catch (_) { /* generic error below */ }
     check();
+    if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
+    // Never retain an arbitrary response object or error message in the diagnostic report.
+    if (diagnosticActions[path]) {
+      const codes = path.endsWith("/library") ? libraryErrorCodes : path.includes("/registration/progress") ? nativeErrorCodes : path.includes("/amazon/registration") ? registrationErrorCodes : new Set();
+      lastDiagnostic = { action: diagnosticActions[path], http_status: Number.isInteger(response.status) && response.status >= 100 && response.status <= 599 ? response.status : "unknown", checked_at: new Date().toISOString() };
+      if (codes.has(data.code)) lastDiagnostic.code = data.code;
+      if (path.endsWith("/library") && libraryErrorCodes.has(data.code) && libraryDiagnosticStages.has(data.diagnostic_stage)) {
+        lastDiagnostic.stage = data.diagnostic_stage;
+        if (data.code === "native_library_unsupported_response" && data.diagnostic_stage === "catalog_schema" && libraryDiagnosticReasons.has(data.diagnostic_reason)) lastDiagnostic.reason = data.diagnostic_reason;
+      }
+      if (typeof data.observed_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(data.observed_at)) lastDiagnostic.observed_at = data.observed_at;
+      renderDiagnostics();
+    }
     if (!response.ok) {
       if (response.status === 401 && path !== "/api/login" && path !== "/api/auth") {
-        signedOut("Your session has ended. Please sign in again."); throw new StaleRequest();
+        signedOut(path === "/api/session" && !csrf ? "" : "Your session has ended. Please sign in again."); throw new StaleRequest();
       }
       const error = new Error(typeof data.error === "string" ? data.error : "Request failed. Please try again.");
       error.status = response.status;
+      if (nativeErrorCodes.has(data.code) || registrationErrorCodes.has(data.code)) error.safeCode = data.code;
       if (path === "/api/connections/registration/library" && libraryErrorCodes.has(data.code)) {
         error.libraryCode = data.code;
         if (libraryDiagnosticStages.has(data.diagnostic_stage)) error.libraryStage = data.diagnostic_stage;
@@ -77,9 +145,10 @@
       if (node.id !== "logout") node.disabled = busy;
     });
     const nativeWorking = nativeBusy || libraryBusy;
-    $("native-probe-button").disabled = busy || nativeWorking;
-    $("native-library-load").disabled = busy || nativeWorking;
-    $("native-library-raw-capture").disabled = busy || nativeWorking;
+    $("native-probe-button").disabled = busy || nativeWorking || kindleState === "not_registered";
+    text("native-probe-button", nativeBusy ? "Reading progress…" : "Read native progress (experimental)");
+    text("native-library-load", libraryBusy ? "Loading documents…" : "Load Amazon documents");
+    $("native-library-load").disabled = busy || nativeWorking || kindleState === "not_registered";
     $("native-asin").disabled = busy || nativeWorking;
     $("native-book").disabled = busy || nativeWorking || nativeChoices.length === 0;
     $("native-probe-form").setAttribute("aria-busy", String(nativeBusy));
@@ -88,10 +157,10 @@
     $("mapping-add").disabled = busy || !mappingsLoaded || mappingDraft.length >= 100;
   }
   async function runMutation(feedback, action, g = generation) {
-    if (mutation) return;
+    if (mutation || (!csrf && feedback !== "login-message")) return;
     mutation = true; setBusy(true); text(feedback, "Working…");
     try { await action(g); guard(g); }
-    catch (e) { if (g === generation && !(e instanceof StaleRequest)) text(feedback, e.message || "Request failed."); }
+    catch (e) { if (g === generation && !(e instanceof StaleRequest)) text(feedback, (e.message || "Request failed.") + (e.safeCode ? " (" + e.safeCode + ")" : "")); }
     finally { if (g === generation) { mutation = false; setBusy(false); } }
   }
   function validateSession(data) {
@@ -109,6 +178,8 @@
       text("identity-issuer", data.identity.issuer); text("identity-subject", data.identity.subject); show("identity", true);
     }
     show("startup", false); show("login", false); show("desk", true);
+    text("kindle-state", "Loading…"); text("kosync-state", "Loading…");
+    text("connections-message", "Checking saved connections…");
     show("mappings", auth.mode === "oidc" && auth.mapping_management);
     await Promise.all([refresh(g), auth.mode === "oidc" && auth.mapping_management ? loadMappings(g) : Promise.resolve()]); guard(g);
   }
@@ -134,29 +205,38 @@
     }, g);
   });
   function connection(name, data) {
-    const item = data || {};
-    text(name + "-state", (item.state || "unknown").replaceAll("_", " "));
-    text(name + "-message", item.message || "No connection status available.");
+    const state = data && Object.hasOwn(connectionStates, data.state) ? data.state : "unknown";
+    text(name + "-state", connectionStates[state][0]);
+    text(name + "-message", name === "amazon" ? "Existing observer connection: " + connectionStates[state][0] + ". No new setup is offered here." : connectionStates[state][1]);
+    if (name === "kosync") { kosyncState = state; $("kosync-setup").open = state === "not_configured" || $("kosync-setup").open; }
   }
   function registrationStatusText(status) {
     const marketplace = status.marketplace === "de" ? " Amazon.de (Germany)." : status.marketplace === "us" ? " Amazon.com (US)." : "";
-    if (status.state === "registered_unverified") return registrationSavedText + marketplace + " Local deletion does not revoke the Amazon device.";
-    return status.message || (status.available ? "Experimental registration available. A manual experimental read probe is available; automatic sync, conversion and writes are not implemented. Cloud Reader is separate." : "Native registration is not currently available.");
+    if (status.state === "registered_unverified") return "Device connection saved." + marketplace + " Explore Documents when you're ready. Reading access is checked only when you request it.";
+    return status.state === "not_registered" && status.available === true ? "Connect your Amazon account to explore personal documents. Registration is experimental." : "Kindle connection status is unavailable. Use Refresh status in Connections to try again.";
+  }
+  function renderConnections(data) {
+    connection("amazon", data.amazon); connection("kosync", data.kosync);
+    const r = data.registration || {};
+    kindleState = r.state === "registered_unverified" ? r.state : r.state === "not_registered" && r.available === true ? r.state : "unknown";
+    text("kindle-state", kindleState === "registered_unverified" ? "Saved · experimental" : kindleState === "not_registered" ? "Not connected" : "Status unknown");
+    text("registration", registrationStatusText(r)); $("registration-start").hidden = r.available !== true;
+    if (kindleState === "not_registered" && r.available === true) $("kindle-setup").open = true;
+    text("connections-message", ""); show("documents-connection", kindleState === "not_registered"); updateNextAction(); setBusy(mutation);
   }
   async function loadConnections(g) {
+    const c = connectionGeneration;
     try {
-      const data = await api("/api/connections", {}, g); guard(g);
-      connection("amazon", data.amazon); connection("kosync", data.kosync);
-      const r = data.registration || {};
-      text("registration", registrationStatusText(r)); $("registration-start").hidden = !r.available; text("connections-message", "");
-    } catch (e) { if (g === generation) text("connections-message", "Connections unavailable: " + e.message); }
+      const data = await api("/api/connections", {}, g, csrf, () => c === connectionGeneration); guard(g);
+      renderConnections(data);
+    } catch (e) { if (g === generation && c === connectionGeneration) { kindleState = kosyncState = "unknown"; text("kindle-state", "Status unknown"); connection("kosync", null); text("connections-message", "Connections unavailable: " + e.message); updateNextAction(); } }
   }
   function element(tag, className, value) {
     const node = document.createElement(tag); if (className) node.className = className; node.textContent = value; return node;
   }
   function renderBooks(books) {
     const container = $("books"); container.replaceChildren();
-    if (!Array.isArray(books) || books.length === 0) { text("books-message", auth.mapping_management ? "No books observed yet. Add explicit ASIN ↔ kosync document mappings below." : "No books observed yet. Configure explicit ASIN ↔ kosync document mappings in your config to add books."); return; }
+    if (!Array.isArray(books) || books.length === 0) { text("books-message", "No saved legacy observations. Use Documents for the manual native preview."); return; }
     text("books-message", "");
     books.forEach(book => {
       const card = element("article", "panel book", ""), header = element("div", "book-heading", "");
@@ -214,27 +294,37 @@
   $("refresh").addEventListener("click", syncSession);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) syncSession(); });
   setInterval(() => { if (!document.hidden) syncSession(); }, 60000);
-  $("amazon-form").addEventListener("submit", e => { e.preventDefault(); runMutation("amazon-feedback", async g => {
-    const body = { cookie: $("cookie").value, device_session_token: $("device-token").value }; $("cookie").value = ""; $("device-token").value = "";
-    await api("/api/connections/amazon", { method: "PUT", body: JSON.stringify(body) }, g); guard(g); text("amazon-feedback", "Credentials saved."); await loadConnections(g); guard(g);
-  }); });
   $("kosync-form").addEventListener("submit", e => { e.preventDefault(); runMutation("kosync-feedback", async g => {
     const credential = $("credential").value; $("credential").value = "";
     const url = $("url").value, username = $("username").value;
     if (new URL(url).protocol !== "https:") throw new Error("Use an HTTPS server URL.");
-    const body = { url, username, [$("credential-type").value]: credential };
+    const type = $("credential-type").value;
+    if (!["password", "key"].includes(type)) throw new Error("Choose password or reusable key.");
+    const body = { url, username, [type]: credential }; connectionGeneration++;
     await api("/api/connections/kosync", { method: "PUT", body: JSON.stringify(body) }, g); guard(g); text("kosync-feedback", "Credentials saved."); await loadConnections(g); guard(g);
   }); });
-  $("amazon-test-form").addEventListener("submit", e => { e.preventDefault(); runMutation("amazon-feedback", async g => {
-    await api("/api/connections/amazon/test", { method: "POST", body: JSON.stringify({ asin: $("asin").value }) }, g); guard(g); text("amazon-feedback", "Test completed. See connection status."); await loadConnections(g); guard(g);
-  }); });
   $("kosync-test").addEventListener("click", () => runMutation("kosync-feedback", async g => {
-    await api("/api/connections/kosync/test", { method: "POST" }, g); guard(g); text("kosync-feedback", "Test completed. See connection status."); await loadConnections(g); guard(g);
+    const c = ++connectionGeneration;
+    let data;
+    try {
+      data = await api("/api/connections/kosync/test", { method: "POST" }, g, csrf, () => c === connectionGeneration); guard(g);
+    } catch (e) {
+      if (e instanceof StaleRequest) throw e;
+      throw new Error("KOReader connection check is unavailable. Review the server URL and account details before trying again.");
+    }
+    renderConnections(data);
+    const state = data.kosync && data.kosync.state;
+    text("kosync-feedback", state === "connected" ? "KOReader connection verified. Your connection check succeeded." : state === "configured" || ["needs_reauth", "challenge", "cooldown", "not_configured"].includes(state) ? "KOReader connection check did not succeed. Review the HTTPS server URL and account details before trying again." : "KOReader connection check is unavailable. Review the server URL and account details before trying again.");
+    if (state !== "connected") $("kosync-setup").open = true;
   }));
-  ["amazon", "kosync"].forEach(name => $(name + "-disconnect").addEventListener("click", () => {
-    if (!confirm("Remove local " + name + " credentials? This does not revoke the remote account or session.")) return;
-    runMutation(name + "-feedback", async g => { await api("/api/connections/" + name, { method: "DELETE" }, g); guard(g); text(name + "-feedback", "Local credentials removed."); await loadConnections(g); guard(g); });
-  }));
+  $("kosync-disconnect").addEventListener("click", () => {
+    if (!confirm("Remove local KOReader credentials? This does not delete your KOSync account or remote progress.")) return;
+    runMutation("management-feedback", async g => {
+      connectionGeneration++; text("kosync-feedback", ""); ["credential", "url", "username"].forEach(id => { $(id).value = ""; });
+      await api("/api/connections/kosync", { method: "DELETE" }, g); guard(g);
+      text("management-feedback", "Local KOReader credentials removed. Your remote account is unchanged."); await loadConnections(g); guard(g);
+    });
+  });
   function registrationProfile(marketplace) {
     if (marketplace === "de") return { host: "www.amazon.de", label: "Amazon.de (Germany)" };
     if (marketplace === "us") return { host: "www.amazon.com", label: "Amazon.com (US)" };
@@ -255,7 +345,7 @@
     const marketplace = $("registration-marketplace").value, r = registrationGeneration;
     registrationProfile(marketplace);
     if (!$("registration-consent").checked) throw new Error("Confirm device registration consent first.");
-    const data = await api("/api/amazon/registration/start", { method: "POST", body: JSON.stringify({ confirm_device_registration: true, marketplace }) }, g); guard(g);
+    const data = await api("/api/amazon/registration/start", { method: "POST", body: JSON.stringify({ confirm_device_registration: true, marketplace }) }, g, csrf, () => r === registrationGeneration && marketplace === $("registration-marketplace").value); guard(g);
     if (r !== registrationGeneration || marketplace !== $("registration-marketplace").value) throw new Error("Marketplace changed. Start a new registration.");
     const url = registrationLoginURL(data.login_url, marketplace);
     if (typeof data.transaction_id !== "string" || !data.transaction_id || data.marketplace !== marketplace) throw new Error("Registration could not be started for the selected marketplace.");
@@ -265,20 +355,22 @@
     const landing = $("landing-url").value, pending = transaction; clearRegistrationPending();
     if (!pending || pending.marketplace !== $("registration-marketplace").value) throw new Error("Start a new registration for the selected marketplace first.");
     const r = registrationGeneration;
-    await api("/api/amazon/registration/complete", { method: "POST", body: JSON.stringify({ transaction_id: pending.id, landing_url: landing }) }, g); guard(g);
+    await api("/api/amazon/registration/complete", { method: "POST", body: JSON.stringify({ transaction_id: pending.id, landing_url: landing }) }, g, csrf, () => r === registrationGeneration); guard(g);
     if (r !== registrationGeneration) return;
-    clearNativeProbe(); text("registration-feedback", registrationSavedText); await loadConnections(g); guard(g);
+    clearNativeProbe(true); connectionGeneration++; text("registration-feedback", registrationSavedText); await loadConnections(g); guard(g);
   }); });
   $("registration-delete").addEventListener("click", () => {
     if (!confirm("Remove local native credentials? This does not deregister the device on Amazon.")) return;
-    runMutation("registration-feedback", async g => { clearRegistrationPending(); await api("/api/amazon/registration", { method: "DELETE" }, g); guard(g); text("registration-feedback", "Local credentials removed. Use Amazon device management for remote revocation."); await loadConnections(g); guard(g); });
+    runMutation("management-feedback", async g => { clearRegistrationPending(); connectionGeneration++; await api("/api/amazon/registration", { method: "DELETE" }, g); guard(g); text("management-feedback", "Local credentials removed. Use Amazon device management for remote revocation."); await loadConnections(g); guard(g); });
   });
   function clearNativeResult() {
     show("native-result", false);
     ["native-result-asin", "native-location", "native-location-kind", "native-content-type", "native-record-type", "native-creation-time", "native-observed-at", "native-feedback"].forEach(id => text(id, ""));
   }
-  function clearNativeProbe() {
+  function clearNativeProbe(keepDiagnostic = false) {
     nativeGeneration++; nativeBusy = false; libraryBusy = false;
+    if (!keepDiagnostic) lastDiagnostic = null;
+    renderDiagnostics();
     confirmedNativeMappings = null; observedNativeMappings = []; clearNativeLibrary();
     $("native-asin").value = ""; clearNativeResult(); setBusy(mutation);
   }
@@ -287,9 +379,9 @@
     return Array.isArray(books) ? books.filter(book => book && typeof book.asin === "string" && typeof book.id === "string").map(book => ({ asin: book.asin, title: book.id })) : [];
   }
   function renderNativeChoices() {
-    const select = $("native-book"), placeholder = element("option", "", "Choose a saved mapping or Amazon document…");
+    const select = $("native-book"), placeholder = element("option", "", "Choose a document…");
     placeholder.value = ""; select.replaceChildren(placeholder); nativeChoices = [];
-    const sources = [["Saved mappings (server-confirmed)", confirmedNativeMappings === null ? observedNativeMappings : confirmedNativeMappings], ["Amazon documents (first batch, incomplete)", libraryBooks]];
+    const sources = [["Saved mappings (server-confirmed)", confirmedNativeMappings === null ? observedNativeMappings : confirmedNativeMappings], ["Amazon documents", libraryBooks]];
     for (const [label, books] of sources) {
       if (!books.length) continue;
       const group = document.createElement("optgroup"); group.label = label;
@@ -300,40 +392,44 @@
       });
       select.append(group);
     }
-    select.value = ""; text("native-selection", "");
-    text("native-mappings-note", (confirmedNativeMappings === null ? observedNativeMappings : confirmedNativeMappings).length ? "Saved mappings come only from this session’s server-confirmed books, not unsaved edits. A mapping does not establish PDOC compatibility." : "No saved mappings received for this account. Load Amazon documents or enter a PDOC ASIN manually.");
+    select.value = ""; clearNativeSelection();
+    text("native-mappings-note", (confirmedNativeMappings === null ? observedNativeMappings : confirmedNativeMappings).length ? "Saved choices come from server-confirmed legacy mappings, not unsaved edits. A mapping does not verify progress compatibility." : libraryBooks.length ? "Choose from the loaded batch, or enter an ID manually." : "Load a document batch above, or enter an ID manually.");
     setBusy(mutation);
   }
   function clearNativeLibrary() {
-    $("native-library-raw-capture").checked = false;
     libraryBooks = []; text("native-library-feedback", ""); text("native-library-observed", "");
     $("native-library-books").replaceChildren(); $("native-library-details").open = false; show("native-library-details", false); renderNativeChoices();
+  }
+  function clearNativeSelection() {
+    text("native-selection", ""); text("native-choice-feedback", "");
+    $("native-selection-details").open = false; show("native-selection-details", false);
   }
   $("native-book").addEventListener("change", () => {
     if (!csrf || mutation || nativeBusy || libraryBusy) return;
     const book = nativeChoices.find((_, index) => String(index) === $("native-book").value);
     if (!book || !nativeAsinSupported(book.asin)) return;
     $("native-asin").value = book.asin; clearNativeResult();
-    text("native-selection", book.source + ": " + (book.title || "Untitled document") + " — ASIN: " + book.asin + ". Selected only; use Read native progress to make a request.");
+    text("native-selection", book.source + ": " + (book.title || "Untitled document") + " — ASIN: " + book.asin);
+    $("native-selection-details").open = false; show("native-selection-details", true);
+    text("native-choice-feedback", "Document selected. Ready to read.");
   });
   $("native-asin").addEventListener("input", () => {
     if (nativeBusy || libraryBusy || mutation) return;
-    $("native-book").value = ""; text("native-selection", ""); clearNativeResult();
+    $("native-book").value = ""; clearNativeSelection(); clearNativeResult();
   });
   $("native-library-load").addEventListener("click", async () => {
-    if (!csrf || mutation || nativeBusy || libraryBusy) return;
-    const rawConsent = $("native-library-raw-capture").checked;
+    if (!csrf || mutation || nativeBusy || libraryBusy || kindleState === "not_registered") return;
     const g = generation, n = nativeGeneration; clearNativeLibrary();
-    libraryBusy = true; setBusy(mutation); text("native-library-feedback", "Loading one experimental Amazon document batch…");
+    libraryBusy = true; setBusy(mutation); text("native-library-feedback", "Loading Amazon documents…");
     try {
-      const data = await api("/api/connections/registration/library", { method: "POST", body: rawConsent ? '{"debug_raw":true}' : "{}" }, g, csrf, () => n === nativeGeneration);
+      const data = await api("/api/connections/registration/library", { method: "POST", body: "{}" }, g, csrf, () => n === nativeGeneration);
       guard(g); if (n !== nativeGeneration) return;
       if (!data || data.source !== "amazon_website" || data.experimental !== true || data.complete !== false || !Array.isArray(data.books) || !data.books.every(book => book && typeof book.asin === "string" && typeof book.title === "string") || typeof data.observed_at !== "string" || !data.observed_at) throw new Error("Amazon document response was not supported.");
       libraryBooks = data.books.map(book => ({ asin: book.asin, title: book.title })); renderNativeChoices();
       libraryBooks.forEach(book => $("native-library-books").append(element("li", "", (book.title || "Untitled document") + " — ASIN: " + book.asin + (nativeAsinSupported(book.asin) ? "" : " — Unsupported identifier format; selection disabled."))));
       text("native-library-observed", "Observed at (server): " + data.observed_at);
       show("native-library-details", libraryBooks.length > 0);
-      text("native-library-feedback", libraryBooks.length ? "Experimental first batch only — incomplete. Progress compatibility is experimental and unverified. Select a document to fill the ASIN/PDOC ID; no progress is read automatically." : "No documents were returned by this method. This is not proof your Amazon library is empty. Experimental first batch only — incomplete; progress compatibility is experimental and unverified.");
+      text("native-library-feedback", libraryBooks.length ? "Document batch loaded. Choose a document below." : "No documents were returned by this method. This is not proof your Amazon library is empty.");
     } catch (e) {
       if (g === generation && n === nativeGeneration && !(e instanceof StaleRequest)) text("native-library-feedback", "Amazon documents could not be loaded: " + (e.message || "Request failed.") + (libraryErrorCodes.has(e.libraryCode) ? " (" + e.libraryCode + (libraryDiagnosticStages.has(e.libraryStage) ? ", " + e.libraryStage : "") + (e.libraryCode === "native_library_unsupported_response" && e.libraryStage === "catalog_schema" && libraryDiagnosticReasons.has(e.libraryReason) ? ", " + e.libraryReason : "") + ")" : "") + " This is a load failure, not an empty library.");
     } finally {
@@ -353,7 +449,7 @@
     text("native-observed-at", data.observed_at); show("native-result", true);
   }
   $("native-probe-form").addEventListener("submit", async e => {
-    e.preventDefault(); if (!csrf || mutation || nativeBusy || libraryBusy) return;
+    e.preventDefault(); if (!csrf || mutation || nativeBusy || libraryBusy || kindleState === "not_registered") return;
     const asin = $("native-asin").value; clearNativeResult();
     if (!nativeAsinSupported(asin)) { text("native-feedback", "Enter a 10 or 32 character document identifier using ASCII letters or digits."); return; }
     const g = generation, n = nativeGeneration;
@@ -363,7 +459,7 @@
       guard(g); if (n !== nativeGeneration) return;
       renderNativeResult(data, asin); text("native-feedback", "Experimental read completed. No progress was written.");
     } catch (e) {
-      if (g === generation && n === nativeGeneration && !(e instanceof StaleRequest)) text("native-feedback", e.message || "Native progress could not be read.");
+      if (g === generation && n === nativeGeneration && !(e instanceof StaleRequest)) text("native-feedback", (e.message || "Native progress could not be read.") + (e.safeCode ? " (" + e.safeCode + ")" : "") + (e.status === 429 ? " Wait at least 60 seconds before trying again; no retry will run automatically." : ""));
     } finally {
       if (g === generation && n === nativeGeneration) { nativeBusy = false; setBusy(mutation); }
     }

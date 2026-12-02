@@ -1,5 +1,7 @@
 # Native Kindle ↔ KOReader sync: implementation boundary
 
+For current implementation, messages and evidence, see the [sync protocol guide](../SYNC_PROTOCOL.md). The investigation below is historical; a later human manual read succeeded for one 32-character PDOC, without establishing conversion or writes.
+
 ## Current outcome
 
 The user confirmed successful live OIDC login and device registration. Neither establishes native progress access or conversion. Source research supports an **experimental PDOC read candidate**, not a complete bidirectional remote sync implementation. No provider calls, credential reads, registration retries or progress writes were performed for this investigation. No sync implementation is claimed here.

@@ -1,5 +1,7 @@
 # Architecture and delivery decisions
 
+For current message flows, observed behavior and sync blockers, start with the [sync protocol guide](SYNC_PROTOCOL.md). Historical milestone descriptions below do not supersede its current evidence.
+
 ## Optional OIDC tenant mode
 
 Legacy mode remains the default single-admin composition. Optional OIDC mode uses a configured HTTPS confidential client with auth-code/S256, state/browser binding, nonce/signature/issuer/audience/azp/expiry checks and server-side sessions. Identity is exact issuer+subject, never email or proxy headers. Global legacy bearer/login access is disabled in OIDC mode; static assets/health/auth-mode metadata remain public, while tenant APIs require the verified session and mutations retain CSRF/Origin checks.
@@ -28,7 +30,7 @@ The adapter may expose a tested kosync write primitive, but the application will
 
 ## Decision 2: separate Cloud Reader and experimental native registration
 
-The reader uses a user-supplied Cloud Reader cookie and device-session token; it does not collect Amazon passwords or bypass challenges. Its fixed US origin and private interface remain unverified live. Connection setup, testing and local deletion take effect without restart.
+The legacy Cloud Reader reader uses existing cookie and device-session-token credentials; it does not collect Amazon passwords or bypass challenges. Its fixed US origin and private interface remain unverified live. This revision's UI offers native registration rather than new Cloud Reader cookie-paste setup; the legacy backend remains supported.
 
 Optional native registration uses a PKCE Amazon sign-in URL and a user-pasted final Amazon URL, after explicit consent to create an account device. Its compatibility profile derives from Audible iPhone prior art, not a verified Kindle hardware identity. Native credentials are encrypted in the vault but are not Cloud Reader credentials; the separate manual native PDOC probe signs one candidate read with the saved token/key, but interoperability is not established until an actual user request succeeds. It does not poll or write automatically. The resulting state is `registered_unverified`. Token lifetimes and renewal are unknown; local deletion does not remotely revoke a device. No DRM handling, TLS proxy or challenge bypass is included.
 

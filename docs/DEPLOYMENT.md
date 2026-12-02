@@ -1,8 +1,8 @@
 # Verified Artemis deployment
 
-## Current deployment and pending progress candidate
+## Last verified baseline before the UI rollout
 
-Commit `248d2b4756c980cfb5486f0fae430f2effd5a660` is deployed in healthy image `sha256:8f37a10df7ba5986cc6eecfae4eee68cdae278d2f6fa8d2cfcbd8f55e35a56e1`. Both debug environment settings and the raw tmpfs are absent. The catalog was confirmed by the human in the server UI. A separate 32-character manual progress identifier candidate remains under review and is not deployed; provider compatibility is unverified. Further provider or credential calls require authorization.
+Before the UI rollout, commit `1bb8b0c41ef15dbab70e78bf21944097520c7cf8` was observed in healthy image `sha256:c3507d7f43ceff2b11af14caa762432be2b9c40ba0a664adbd785ac67ea0fa1b`. Both debug environment settings and the raw tmpfs are absent. The human confirmed catalog output and one manual 32-character PDOC progress read; this does not establish general compatibility or sync. This revision describes the Connections / Documents / Settings frontend; verify the running image to determine whether it includes those screens. Further provider or credential calls require authorization.
 
 ## Historical raw-capture deployment
 

@@ -54,7 +54,7 @@ async function app(options = {}) {
     if (requestPath === "/api/auth") return reply({ mode, login_path: mode === "oidc" ? "/auth/oidc/login" : "", mapping_management: mode === "oidc" });
     if (key === "GET /api/session" || requestPath === "/api/login") return reply(session);
     if (key === "DELETE /api/session") return reply({ ok: true });
-    if (requestPath === "/api/connections") return reply({ amazon: { state: "connected", message: "Amazon A" }, kosync: { state: "connected", message: "kosync A" }, registration: { available: true, state: "registered_unverified", marketplace: get("registration-marketplace").value } });
+    if (requestPath === "/api/connections" || requestPath === "/api/connections/kosync/test") return reply({ amazon: { state: "connected", message: "Amazon A" }, kosync: { state: "connected", message: "kosync A" }, registration: { available: true, state: "registered_unverified", marketplace: get("registration-marketplace").value } });
     if (requestPath === "/api/status") return reply({ poller_alive: true, polling: false });
     if (requestPath === "/api/books") return reply({ books: [] });
     if (requestPath === "/api/mappings") { if (call.method === "PUT") saved = call.body.books; return reply({ books: saved }); }
@@ -64,10 +64,10 @@ async function app(options = {}) {
     if (requestPath === "/api/amazon/registration/complete" || requestPath.startsWith("/api/connections/") || requestPath === "/api/amazon/registration") return reply({ ok: true });
     throw new Error("Unexpected synthetic request: " + key);
   };
-  const navigations = [], intervals = [], windowEvents = {};
-  vm.runInNewContext(source, { document, fetch, URL, TextEncoder, window: { addEventListener: (name, fn) => { windowEvents[name] = fn; }, location: { origin: "https://desk.example", assign: value => navigations.push(value) } }, setInterval: fn => { intervals.push(fn); }, confirm: () => true });
+  const navigations = [], intervals = [], windowEvents = {}, confirmations = [];
+  vm.runInNewContext(source, { document, fetch, URL, TextEncoder, window: { addEventListener: (name, fn) => { windowEvents[name] = fn; }, location: { origin: "https://desk.example", assign: value => navigations.push(value) } }, setInterval: fn => { intervals.push(fn); }, confirm: message => { confirmations.push(message); return options.confirm !== false; } });
   await flush();
-  return { get, calls, enqueue, document, navigations, intervals, windowEvents, setSession: data => { session = data; },
+  return { get, calls, enqueue, document, navigations, intervals, windowEvents, confirmations, setSession: data => { session = data; },
     async fire(id, event = "click") { const node = get(id); if (!node || !node.events[event]) throw new Error("Missing handler: " + id + " " + event); node.events[event]({ preventDefault() {} }); await flush(); },
     async submit(id) { await this.fire(id, "submit"); },
     select(value) { get("registration-marketplace").value = value; get("registration-marketplace").events.change(); },

@@ -62,8 +62,8 @@ async function successAndValidation() {
   await pasted.submit("native-probe-form"); assert.equal(input.value, clipboard);
   assert.equal(pasted.calls.length, beforePasteSubmit, "overlength paste must not trigger any request");
   assert.match(pasted.get("native-feedback").textContent, /10 or 32 character document identifier/);
-  assert.match(html, /Send to Kindle \/ personal document \(PDOC\) candidates only/); assert.match(html, /Marketplace and entitlement compatibility are unknown/);
-  assert.match(html, /does not create a new registration/); assert.match(html, /no writes, polling or sync/); assert.match(html, /NOT yet a KOReader locator/); assert.match(html, /No progress was written/);
+  assert.match(html, /Send to Kindle personal documents/); assert.match(html, /Native reading remains experimental and document-specific/); assert.doesNotMatch(html, /32-character progress compatibility is not yet verified/);
+  assert.match(html, /Reads are manual and read-only/); assert.match(html, /Nothing was written or synced/); assert.match(html, /not a percentage or KOReader position/);
   assert.ok(!/native progress reading is not implemented/i.test(html + source));
   assert.ok(!/localStorage|sessionStorage|indexedDB|document\.cookie/.test(source));
 }
@@ -76,7 +76,7 @@ async function explicitOnlyAndErrors() {
   await probe(ui); const n = calls(ui).length; await ui.fire("refresh"); ui.intervals.forEach(fn => fn()); await flush(); assert.equal(calls(ui).length, n, "successful probe does not enable polling");
   for (const [status, code, error] of [[409, "native_not_registered", "No saved native device credentials."], [429, "native_rate_limited", "Native progress read is temporarily rate limited."], [404, "native_no_progress", "No supported native progress was found."], [502, "native_unsupported", "The provider response is not supported."], [503, "native_unavailable", "Native progress is temporarily unavailable."], [403, "native_forbidden", "Request not allowed."]]) {
     const failed = await app(); await probe(failed); failed.enqueue("POST " + route, reply({ error, code, raw: "DO NOT DISPLAY RAW RESPONSE" }, status)); await probe(failed);
-    assert.equal(failed.get("native-feedback").textContent, error); assert.equal(failed.get("native-feedback").children.length, 0); assert.equal(failed.get("native-result").hidden, true); assert.equal(failed.get("native-location").textContent, ""); assert.equal(failed.get("desk").hidden, false); assert.equal(failed.get("native-probe-button").disabled, false);
+    assert.ok(failed.get("native-feedback").textContent.startsWith(error)); assert.equal(failed.get("native-feedback").textContent.includes(code), code !== "native_unsupported"); assert.equal(failed.get("native-feedback").children.length, 0); assert.equal(failed.get("native-result").hidden, true); assert.equal(failed.get("native-location").textContent, ""); assert.equal(failed.get("desk").hidden, false); assert.equal(failed.get("native-probe-button").disabled, false);
     const n = calls(failed).length; failed.intervals.forEach(fn => fn()); await flush(); assert.equal(calls(failed).length, n, "safe error never retries automatically");
   }
   const current401 = await app({ mode: "oidc" }); current401.enqueue("POST " + route, reply({ error: "Session ended." }, 401)); await probe(current401); cleared(current401); assert.equal(current401.get("desk").hidden, true);

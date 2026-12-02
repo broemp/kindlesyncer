@@ -9,9 +9,10 @@ const calls = (ui, route = library) => ui.calls.filter(call => call.path === rou
 const options = ui => ui.get("native-book").descendants().filter(node => node.tagName === "option" && node.value !== "");
 async function choose(ui, option) { ui.get("native-book").value = option.value; await ui.fire("native-book", "change"); }
 function cleared(ui) {
-  assert.equal(ui.get("native-library-raw-capture").checked, false, "raw consent cleared");
+  assert.equal(ui.get("native-library-raw-capture"), null, "raw capture control removed");
   assert.equal(options(ui).length, 0); assert.equal(ui.get("native-book").value, "");
-  for (const id of ["native-library-feedback", "native-library-observed", "native-library-books", "native-selection"]) assert.equal(ui.get(id).textContent, "", id + " cleared");
+  assert.equal(ui.get("native-selection-details").hidden, true); assert.equal(ui.get("native-selection-details").open, false);
+  for (const id of ["native-library-feedback", "native-library-observed", "native-library-books", "native-selection", "native-choice-feedback"]) assert.equal(ui.get(id).textContent, "", id + " cleared");
   assert.equal(ui.get("native-library-details").hidden, true); assert.equal(ui.get("native-library-details").open, false);
   assert.equal(ui.get("native-library-controls")["aria-busy"], "false"); assert.equal(ui.get("native-asin").value, "");
 }
@@ -33,7 +34,7 @@ async function discoveryAndSelection() {
     await ui.fire("native-library-load"); assert.equal(calls(ui).length, 1);
     const request = calls(ui)[0]; assert.equal(request.method, "POST"); assert.equal(request.init.body, "{}"); assert.deepEqual(request.body, {});
     assert.equal(request.init.credentials, "same-origin"); assert.equal(request.init.cache, "no-store"); assert.equal(request.init.headers["X-CSRF-Token"], "csrf-A"); assert.equal(request.init.headers.Origin, "https://desk.example"); assert.equal(request.init.headers["Content-Type"], "application/json");
-    assert.match(ui.get("native-library-feedback").textContent, /first batch only.*incomplete/); assert.match(ui.get("native-library-feedback").textContent, /Progress compatibility is experimental and unverified/);
+    assert.equal(ui.get("native-library-feedback").textContent, "Document batch loaded. Choose a document below."); assert.match(html, /only the first batch is returned, not your complete library/);
     assert.equal(ui.get("native-library-observed").textContent, "Observed at (server): 2026-01-02T03:05:06Z"); assert.equal(options(ui).length, 1);
     assert.equal(calls(ui, progress).length, 0); await choose(ui, options(ui)[0]); assert.equal(ui.get("native-asin").value, "B000000000"); assert.match(ui.get("native-selection").textContent, /Amazon documents.*Synthetic Amazon document/); assert.equal(calls(ui, progress).length, 0, "selection alone never probes");
     await ui.submit("native-probe-form"); assert.equal(calls(ui, progress).length, 1); assert.equal(ui.get("native-result").hidden, false);
@@ -45,6 +46,10 @@ async function discoveryAndSelection() {
   const choice = options(selected)[0]; assert.equal(choice.disabled, false); assert.ok(choice.textContent.includes(id32));
   const before = selected.calls.length; await choose(selected, choice); assert.equal(selected.calls.length, before); assert.equal(selected.get("native-asin").value, id32);
   await selected.submit("native-probe-form"); assert.equal(calls(selected, progress).length, 1); assert.deepEqual(calls(selected, progress)[0].body, { asin: id32 });
+  assert.equal(selected.get("native-result").hidden, false); assert.equal(selected.get("native-result-asin").textContent, id32);
+  assert.match(html, /Native reading remains experimental and document-specific/); assert.match(html, /Reads are manual and read-only/);
+  assert.match(html, /no established display units or KOReader conversion/); assert.match(html, /Native writes and automatic native sync are not available/);
+  assert.doesNotMatch(html, /32-character progress compatibility is not yet verified/);
   const malicious = '<img src=x onerror="throw 1"> & <script>throw 2</script>';
   const fullID = "PDOC-" + "x".repeat(180), data = catalog([{ asin: "B000000000", title: malicious }, { asin: fullID, title: "Long document ID" }, { asin: "B00000000é", title: "Non-ASCII ID" }, { asin: "B000000000\n", title: "Newline ID" }]);
   const ui = await app(); ui.enqueue("POST " + library, reply(data)); await ui.fire("native-library-load");
@@ -52,8 +57,12 @@ async function discoveryAndSelection() {
   assert.ok(ui.get("native-library-books").textContent.includes(fullID), "full unsupported IDs are displayed, never truncated"); assert.equal(ui.get("native-library-books").children[0].children.length, 0);
   for (const option of entries.slice(1)) { assert.equal(option.disabled, true); await choose(ui, option); assert.equal(ui.get("native-asin").value, "", "forced unsupported selection cannot fill/truncate/guess"); }
   await choose(ui, entries[0]); assert.equal(ui.get("native-asin").value, "B000000000"); assert.ok(ui.get("native-selection").textContent.includes(malicious)); assert.equal(calls(ui, progress).length, 0);
+  assert.equal(ui.get("native-selection-details").open, false); assert.equal(ui.get("native-selection-details").hidden, false);
+  assert.equal(ui.get("native-choice-feedback").textContent, "Document selected. Ready to read.");
+  const beforeDetails = ui.calls.length; ui.get("native-selection-details").open = true;
+  assert.equal(ui.calls.length, beforeDetails, "selection disclosure never reads"); assert.ok(ui.get("native-selection").textContent.includes("B000000000"));
   ui.get("native-asin").value = "B222222222"; await ui.fire("native-asin", "input"); assert.equal(ui.get("native-book").value, ""); assert.equal(ui.get("native-selection").textContent, ""); await ui.submit("native-probe-form"); assert.equal(calls(ui, progress)[0].body.asin, "B222222222", "manual fallback retained");
-  for (const fragment of [/refresh token/, /temporary Amazon website cookies/, /server-side only/, /cookies are not saved or sent to this browser/, /No new registration, content download, writes or automatic sync/, /does NOT connect Cloud Reader/, /first batch is returned, never a complete library/]) assert.match(html, fragment);
+  for (const fragment of [/refresh token/, /temporary website credentials on the server/, /not saved or sent to this browser/, /No content is downloaded/, /not your complete library/]) assert.match(html, fragment);
 }
 async function mappingsAndIsolation() {
   const id = '<svg onload="throw 1">Saved title</svg>';
@@ -76,7 +85,7 @@ async function mappingsAndIsolation() {
 }
 async function emptyErrorsAndLocks() {
   const ui = await app({ mode: "oidc", books: [mapping()] }); ui.enqueue("POST " + library, reply(catalog([]))); await ui.fire("native-library-load");
-  assert.match(ui.get("native-library-feedback").textContent, /No documents were returned by this method/); assert.match(ui.get("native-library-feedback").textContent, /not proof your Amazon library is empty/); assert.match(ui.get("native-library-feedback").textContent, /first batch only.*incomplete/); assert.equal(options(ui).length, 1, "empty batch leaves saved mappings available");
+  assert.match(ui.get("native-library-feedback").textContent, /No documents were returned by this method/); assert.match(ui.get("native-library-feedback").textContent, /not proof your Amazon library is empty/); assert.equal(options(ui).length, 1, "empty batch leaves saved mappings available");
   for (const [status, code] of [[403, "forbidden"], [409, "not_registered"], [409, "missing_refresh_token"], [409, "credentials_changed"], [429, "rate_limited"], [502, "unauthorized"], [502, "forbidden"], [503, "unavailable"]]) {
     const failed = await app(); await failed.fire("native-library-load"); failed.enqueue("POST " + library, reply({ error: "Fixed safe library failure.", code: "native_library_" + code, raw: "DO NOT DISPLAY" }, status)); await failed.fire("native-library-load");
     assert.match(failed.get("native-library-feedback").textContent, /Fixed safe library failure/); assert.ok(failed.get("native-library-feedback").textContent.includes("(native_library_" + code + ")")); assert.match(failed.get("native-library-feedback").textContent, /load failure, not an empty library/); assert.ok(!failed.get("native-library-feedback").textContent.includes("DO NOT DISPLAY"));
@@ -123,24 +132,10 @@ async function catalogReasonDiagnostics() {
   const ui = await app(); ui.enqueue("POST " + progress, reply({ error: "Native read failed.", code: "native_library_unsupported_response", diagnostic_stage: "catalog_schema", diagnostic_reason: "missing_items" }, 502)); ui.get("native-asin").value = "B000000000"; await ui.submit("native-probe-form");
   assert.equal(ui.get("native-feedback").textContent, "Native read failed."); assert.equal(ui.get("native-library-feedback").textContent, "");
 }
-async function rawConsent() {
-  assert.match(html, /Capture raw Amazon HTTP for this attempt \(temporary diagnostics; includes credentials\)/);
-  assert.match(html, /id="native-library-raw-capture" type="checkbox" autocomplete="off"/);
-  for (const mode of ["legacy", "oidc"]) {
-    const ui = await app({ mode }); assert.equal(ui.get("native-library-raw-capture").checked, false);
-    ui.get("native-library-raw-capture").checked = true; await flush(); assert.equal(calls(ui).length, 0, "checking consent never makes a request");
-    const old = deferred(); ui.enqueue("POST " + library, () => old.promise); await ui.fire("native-library-load");
-    assert.deepEqual(calls(ui)[0].body, { debug_raw: true }); assert.equal(ui.get("native-library-raw-capture").checked, false, "consent consumed by one explicit attempt"); assert.equal(ui.get("native-library-raw-capture").disabled, true);
-    old.resolve(reply({ error: "Temporary raw capture is unavailable.", code: "native_library_raw_capture_unavailable" }, 409)); await flush();
-    assert.match(ui.get("native-library-feedback").textContent, /native_library_raw_capture_unavailable/); assert.equal(ui.get("desk").hidden, false); assert.equal(ui.get("native-library-raw-capture").disabled, false);
-    const count = calls(ui).length; ui.intervals.forEach(fn => fn()); await flush(); assert.equal(calls(ui).length, count);
-    await ui.fire("native-library-load"); assert.deepEqual(calls(ui)[1].body, {}, "consent never persists to next request"); assert.equal(calls(ui, progress).length, 0);
-  }
-}
 async function staleAndClearing() {
   for (const boundary of ["logout-login", "account", "start", "save", "delete", "marketplace", "bfcache"]) {
     // Already-rendered options, titles and errors all clear, not just pending results.
-    const visible = await app({ mode: boundary === "logout-login" ? "legacy" : "oidc" }); if (boundary === "save") await prepareSave(visible); await visible.fire("native-library-load"); visible.get("native-library-details").open = true; await choose(visible, options(visible)[0]); visible.get("native-library-raw-capture").checked = true; await crossBoundary(visible, boundary); cleared(visible);
+    const visible = await app({ mode: boundary === "logout-login" ? "legacy" : "oidc" }); if (boundary === "save") await prepareSave(visible); await visible.fire("native-library-load"); visible.get("native-library-details").open = true; await choose(visible, options(visible)[0]); await crossBoundary(visible, boundary); cleared(visible);
     const failed = await app({ mode: boundary === "logout-login" ? "legacy" : "oidc" }); if (boundary === "save") await prepareSave(failed);
     failed.enqueue("POST " + library, reply({ error: "Safe unavailable message.", code: "native_library_unsupported_response", diagnostic_stage: "catalog_schema", diagnostic_reason: "missing_items" }, 502)); await failed.fire("native-library-load"); assert.match(failed.get("native-library-feedback").textContent, /unavailable/); await crossBoundary(failed, boundary); cleared(failed);
     for (const outcome of ["200", "401", "503", "network", "body200", "body401", "body503", "body-reject"]) {
@@ -148,8 +143,8 @@ async function staleAndClearing() {
       const old = deferred();
       if (outcome.startsWith("body")) ui.enqueue("POST " + library, { ok: outcome === "body200", status: Number(outcome.slice(4)) || 401, json: () => old.promise });
       else ui.enqueue("POST " + library, () => old.promise);
-      ui.get("native-library-raw-capture").checked = true;
-      await ui.fire("native-library-load"); assert.deepEqual(calls(ui).at(-1).body, { debug_raw: true }); await crossBoundary(ui, boundary); cleared(ui);
+
+      await ui.fire("native-library-load"); assert.deepEqual(calls(ui).at(-1).body, {}); await crossBoundary(ui, boundary); cleared(ui);
       const fresh = deferred(), freshProbe = outcome === "401" || outcome === "body401";
       if (freshProbe) { ui.enqueue("POST " + progress, () => fresh.promise); ui.get("native-asin").value = "B111111111"; await ui.submit("native-probe-form"); }
       else { ui.enqueue("POST " + library, () => fresh.promise); await ui.fire("native-library-load"); assert.deepEqual(calls(ui).at(-1).body, {}, "new boundary must not reuse old consent"); }
@@ -174,4 +169,4 @@ async function staleAndClearing() {
   const ui = await app(); const old = deferred(), deletion = deferred(); ui.enqueue("POST " + library, () => old.promise); await ui.fire("native-library-load"); ui.enqueue("DELETE /api/amazon/registration", () => deletion.promise); await ui.fire("registration-delete"); cleared(ui); old.resolve(reply({}, 401)); await flush(); assert.equal(ui.get("desk").hidden, false); assert.equal(ui.get("native-library-load").disabled, true); deletion.resolve(reply({})); await flush(); assert.equal(ui.get("native-library-load").disabled, false);
   await ui.fire("logout"); await ui.fire("native-library-load"); assert.equal(calls(ui).length, 1, "signed-out controls cannot discover");
 }
-(async () => { await discoveryAndSelection(); await mappingsAndIsolation(); await emptyErrorsAndLocks(); await catalogReasonDiagnostics(); await rawConsent(); await staleAndClearing(); console.log("Native library actual-handler checks passed: explicit POST {}, disclosure/incomplete/empty/error semantics, safe full titles/IDs, saved-mapping-only choices, fill without read, native/probe locks and stale auth/credential headers/body/401/503/catch/finally isolation."); })().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => { await discoveryAndSelection(); await mappingsAndIsolation(); await emptyErrorsAndLocks(); await catalogReasonDiagnostics();  await staleAndClearing(); console.log("Native library actual-handler checks passed: explicit POST {}, disclosure/incomplete/empty/error semantics, safe full titles/IDs, saved-mapping-only choices, fill without read, native/probe locks and stale auth/credential headers/body/401/503/catch/finally isolation."); })().catch(error => { console.error(error); process.exitCode = 1; });
