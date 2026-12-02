@@ -46,7 +46,7 @@ func TestNativeProbeValidationAndIsolation(t *testing.T) {
 	if w := request(h, "POST", probePath, probeBody, nil, "", map[string]string{"Authorization": "Bearer admin-secret"}); w.Code != 401 {
 		t.Fatal(w.Code)
 	}
-	for _, b := range []string{`{}`, `{"asin":"B000000000","asin":"B000000001"}`, `{"asin":"B000000000","tenant":"x"}`, `{"asin":"B00000000!"}`, `{"asin":null}`, `[]`, `{"asin":"B000000000"} {}`} {
+	for _, b := range []string{`{}`, `{"asin":"B000000000","asin":"B000000001"}`, `{"asin":"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567","asin":"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"}`, `{"asin":"B000000000","tenant":"x"}`, `{"asin":"B00000000!"}`, `{"asin":null}`, `[]`, `{"asin":"B000000000"} {}`, `{"asin":"` + strings.Repeat("a", 31) + `"}`, `{"asin":"` + strings.Repeat("a", 33) + `"}`} {
 		if w := request(h, "POST", probePath, b, cookie, csrf, nil); w.Code != 400 {
 			t.Fatalf("%s: %d", b, w.Code)
 		}
@@ -74,6 +74,32 @@ func TestNativeProbeValidationAndIsolation(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+func TestNativeProbe32Identifier(t *testing.T) {
+	if config.ValidateMappings([]config.BookMapping{{ID: "synthetic", ASIN: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", KosyncDocument: "doc"}}) == nil {
+		t.Fatal("32-character mapping must remain rejected")
+	}
+	for _, id := range []string{"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", "abcdefghijklmnopqrstuvwxyz234567"} {
+		h, m, _, _ := testHandler(t)
+		cookie, csrf := login(t, h)
+		m.mu.Lock()
+		m.creds.Native = &registration.Credentials{ADPToken: "synthetic"}
+		m.mu.Unlock()
+		calls := 0
+		m.factories.Native = func(*registration.Credentials) (NativeReader, error) {
+			return nativeFunc(func(_ context.Context, got string) (*nativekindle.Progress, error) {
+				calls++
+				if got != id {
+					t.Fatalf("identifier changed: %q", got)
+				}
+				return &nativekindle.Progress{Location: "1"}, nil
+			}), nil
+		}
+		if w := request(h, "POST", probePath, `{"asin":"`+id+`"}`, cookie, csrf, nil); w.Code != 200 || calls != 1 {
+			t.Fatalf("%d calls=%d", w.Code, calls)
+		}
+	}
+}
+
 func TestNativePendingInvalidation(t *testing.T) {
 	for _, action := range []string{"delete", "rotate", "logout"} {
 		t.Run(action, func(t *testing.T) {

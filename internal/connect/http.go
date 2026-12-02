@@ -24,6 +24,7 @@ const maxBody = 64 * 1024
 const sessionLife = 12 * time.Hour
 
 var asinRE = regexp.MustCompile(`^[A-Za-z0-9]{10}$`)
+var nativeProbeIDRE = regexp.MustCompile(`^(?:[A-Za-z0-9]{10}|[A-Za-z0-9]{32})$`)
 
 type session struct {
 	csrf    string

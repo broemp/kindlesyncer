@@ -77,6 +77,55 @@ func TestRequestAndKeys(t *testing.T) {
 		}
 	}
 }
+func TestProbeIdentifierBoundariesAndSignature(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := &registration.Credentials{ADPToken: "secret", DevicePrivateKey: base64.StdEncoding.EncodeToString(x509.MarshalPKCS1PrivateKey(key))}
+	now := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, id := range []string{"ABCDEFGHI1", "abcdefghi1", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", "abcdefghijklmnopqrstuvwxyz234567"} {
+		calls := 0
+		c, err := New(creds, doerFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			path := "/FionaCDEServiceEngine/sidecar?type=PDOC&key=" + id
+			if r.Method != "GET" || r.URL.RequestURI() != path {
+				t.Fatalf("request mismatch: %s %s", r.Method, r.URL.RequestURI())
+			}
+			date := "2025-01-02T03:04:05.000000+00:00Z"
+			parts := strings.Split(r.Header.Get("x-adp-signature"), ":"+date)
+			if len(parts) != 2 || parts[1] != "" {
+				t.Fatal("signature date")
+			}
+			sig, e := base64.StdEncoding.DecodeString(parts[0])
+			if e != nil {
+				t.Fatal(e)
+			}
+			digest := sha256.Sum256([]byte("GET\n" + path + "\n" + date + "\n\nsecret"))
+			if e = rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA256, digest[:], sig); e != nil {
+				t.Fatal(e)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"payload":{"records":[{"type":"kindle.lpr","location":1}]}}`))}, nil
+		}), func() time.Time { return now })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = c.ReadProgress(context.Background(), id); err != nil || calls != 1 {
+			t.Fatalf("%q: %v calls=%d", id, err, calls)
+		}
+	}
+	calls := 0
+	c, err := New(creds, doerFunc(func(*http.Request) (*http.Response, error) { calls++; return nil, errors.New("unexpected") }), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"", strings.Repeat("a", 9), strings.Repeat("a", 11), strings.Repeat("a", 31), strings.Repeat("a", 33), "abcdefghé", "abcdefghi/", "abcdefghi?", "abcdefghi&", "abcdefghi\n", "abcdefghi "} {
+		if _, err := c.ReadProgress(context.Background(), id); err == nil || calls != 0 {
+			t.Fatalf("invalid %q: %v calls=%d", id, err, calls)
+		}
+	}
+}
+
 func TestClientFormattingRedactsValueAndPointer(t *testing.T) {
 	const token = "synthetic-token-marker"
 	const keyMarker = "123456789012345678901234567890123456789"

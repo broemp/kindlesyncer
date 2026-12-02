@@ -1,8 +1,8 @@
 # Verified Artemis deployment
 
-## Current deployment and pending correction
+## Current deployment and pending progress candidate
 
-Commit `2a7531c0d1ecad4140095cee8b890374f945ddf1` is deployed in healthy image `sha256:e1b1421ffee88c7d696ebffae81dcf92748050334065f5cfa5ad4b780be4df11`. Both debug environment settings and the raw tmpfs are absent. The deployed 512-punctuation cap rejects the observed catalog page. The local correction to 1,024 passed a controlled full-client catalog read but is not yet shipped or deployed; server/UI confirmation remains after rollout. GitHub delivery and subsequent deployment are authorized. Further provider or credential calls require authorization.
+Commit `248d2b4756c980cfb5486f0fae430f2effd5a660` is deployed in healthy image `sha256:8f37a10df7ba5986cc6eecfae4eee68cdae278d2f6fa8d2cfcbd8f55e35a56e1`. Both debug environment settings and the raw tmpfs are absent. The catalog was confirmed by the human in the server UI. A separate 32-character manual progress identifier candidate remains under review and is not deployed; provider compatibility is unverified. Further provider or credential calls require authorization.
 
 ## Historical raw-capture deployment
 

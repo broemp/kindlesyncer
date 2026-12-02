@@ -33,13 +33,18 @@ async function discoveryAndSelection() {
     await ui.fire("native-library-load"); assert.equal(calls(ui).length, 1);
     const request = calls(ui)[0]; assert.equal(request.method, "POST"); assert.equal(request.init.body, "{}"); assert.deepEqual(request.body, {});
     assert.equal(request.init.credentials, "same-origin"); assert.equal(request.init.cache, "no-store"); assert.equal(request.init.headers["X-CSRF-Token"], "csrf-A"); assert.equal(request.init.headers.Origin, "https://desk.example"); assert.equal(request.init.headers["Content-Type"], "application/json");
-    assert.match(ui.get("native-library-feedback").textContent, /first batch only.*incomplete/); assert.match(ui.get("native-library-feedback").textContent, /Compatibility is unverified/);
+    assert.match(ui.get("native-library-feedback").textContent, /first batch only.*incomplete/); assert.match(ui.get("native-library-feedback").textContent, /Progress compatibility is experimental and unverified/);
     assert.equal(ui.get("native-library-observed").textContent, "Observed at (server): 2026-01-02T03:05:06Z"); assert.equal(options(ui).length, 1);
     assert.equal(calls(ui, progress).length, 0); await choose(ui, options(ui)[0]); assert.equal(ui.get("native-asin").value, "B000000000"); assert.match(ui.get("native-selection").textContent, /Amazon documents.*Synthetic Amazon document/); assert.equal(calls(ui, progress).length, 0, "selection alone never probes");
     await ui.submit("native-probe-form"); assert.equal(calls(ui, progress).length, 1); assert.equal(ui.get("native-result").hidden, false);
     await choose(ui, options(ui)[0]); assert.equal(ui.get("native-result").hidden, true); assert.equal(ui.get("native-location").textContent, ""); assert.equal(calls(ui, progress).length, 1, "reselection clears result, not a second read");
     await ui.fire("refresh"); ui.intervals.forEach(fn => fn()); await flush(); assert.equal(calls(ui).length, 1, "loaded discovery never becomes polling");
   }
+  const id32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const selected = await app(); selected.enqueue("POST " + library, reply(catalog([{ asin: id32, title: "Synthetic document" }]))); await selected.fire("native-library-load");
+  const choice = options(selected)[0]; assert.equal(choice.disabled, false); assert.ok(choice.textContent.includes(id32));
+  const before = selected.calls.length; await choose(selected, choice); assert.equal(selected.calls.length, before); assert.equal(selected.get("native-asin").value, id32);
+  await selected.submit("native-probe-form"); assert.equal(calls(selected, progress).length, 1); assert.deepEqual(calls(selected, progress)[0].body, { asin: id32 });
   const malicious = '<img src=x onerror="throw 1"> & <script>throw 2</script>';
   const fullID = "PDOC-" + "x".repeat(180), data = catalog([{ asin: "B000000000", title: malicious }, { asin: fullID, title: "Long document ID" }, { asin: "B00000000é", title: "Non-ASCII ID" }, { asin: "B000000000\n", title: "Newline ID" }]);
   const ui = await app(); ui.enqueue("POST " + library, reply(data)); await ui.fire("native-library-load");

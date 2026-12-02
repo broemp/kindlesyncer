@@ -282,7 +282,7 @@
     confirmedNativeMappings = null; observedNativeMappings = []; clearNativeLibrary();
     $("native-asin").value = ""; clearNativeResult(); setBusy(mutation);
   }
-  function nativeAsinSupported(asin) { return typeof asin === "string" && asin.length === 10 && !/[^A-Za-z0-9]/.test(asin); }
+  function nativeAsinSupported(asin) { return typeof asin === "string" && (asin.length === 10 || asin.length === 32) && !/[^A-Za-z0-9]/.test(asin); }
   function mappingChoices(books) {
     return Array.isArray(books) ? books.filter(book => book && typeof book.asin === "string" && typeof book.id === "string").map(book => ({ asin: book.asin, title: book.id })) : [];
   }
@@ -294,7 +294,7 @@
       if (!books.length) continue;
       const group = document.createElement("optgroup"); group.label = label;
       books.forEach(book => {
-        const supported = nativeAsinSupported(book.asin), option = element("option", "", (book.title || "Untitled document") + " — ASIN: " + book.asin + (supported ? "" : " (unsupported by the 10-character progress probe)"));
+        const supported = nativeAsinSupported(book.asin), option = element("option", "", (book.title || "Untitled document") + " — ASIN: " + book.asin + (supported ? "" : " (unsupported identifier format)"));
         option.value = String(nativeChoices.length); option.disabled = !supported;
         nativeChoices.push({ asin: book.asin, title: book.title, source: label }); group.append(option);
       });
@@ -330,10 +330,10 @@
       guard(g); if (n !== nativeGeneration) return;
       if (!data || data.source !== "amazon_website" || data.experimental !== true || data.complete !== false || !Array.isArray(data.books) || !data.books.every(book => book && typeof book.asin === "string" && typeof book.title === "string") || typeof data.observed_at !== "string" || !data.observed_at) throw new Error("Amazon document response was not supported.");
       libraryBooks = data.books.map(book => ({ asin: book.asin, title: book.title })); renderNativeChoices();
-      libraryBooks.forEach(book => $("native-library-books").append(element("li", "", (book.title || "Untitled document") + " — ASIN: " + book.asin + (nativeAsinSupported(book.asin) ? "" : " — Unsupported by the 10-ASCII-alphanumeric progress probe; selection disabled."))));
+      libraryBooks.forEach(book => $("native-library-books").append(element("li", "", (book.title || "Untitled document") + " — ASIN: " + book.asin + (nativeAsinSupported(book.asin) ? "" : " — Unsupported identifier format; selection disabled."))));
       text("native-library-observed", "Observed at (server): " + data.observed_at);
       show("native-library-details", libraryBooks.length > 0);
-      text("native-library-feedback", libraryBooks.length ? "Experimental first batch only — incomplete. Compatibility is unverified. Select a document to fill the ASIN; no progress is read automatically." : "No documents were returned by this method. This is not proof your Amazon library is empty. Experimental first batch only — incomplete; compatibility is unverified.");
+      text("native-library-feedback", libraryBooks.length ? "Experimental first batch only — incomplete. Progress compatibility is experimental and unverified. Select a document to fill the ASIN/PDOC ID; no progress is read automatically." : "No documents were returned by this method. This is not proof your Amazon library is empty. Experimental first batch only — incomplete; progress compatibility is experimental and unverified.");
     } catch (e) {
       if (g === generation && n === nativeGeneration && !(e instanceof StaleRequest)) text("native-library-feedback", "Amazon documents could not be loaded: " + (e.message || "Request failed.") + (libraryErrorCodes.has(e.libraryCode) ? " (" + e.libraryCode + (libraryDiagnosticStages.has(e.libraryStage) ? ", " + e.libraryStage : "") + (e.libraryCode === "native_library_unsupported_response" && e.libraryStage === "catalog_schema" && libraryDiagnosticReasons.has(e.libraryReason) ? ", " + e.libraryReason : "") + ")" : "") + " This is a load failure, not an empty library.");
     } finally {
@@ -355,7 +355,7 @@
   $("native-probe-form").addEventListener("submit", async e => {
     e.preventDefault(); if (!csrf || mutation || nativeBusy || libraryBusy) return;
     const asin = $("native-asin").value; clearNativeResult();
-    if (!nativeAsinSupported(asin)) { text("native-feedback", "Enter exactly 10 ASCII letters or digits for the PDOC ASIN."); return; }
+    if (!nativeAsinSupported(asin)) { text("native-feedback", "Enter a 10 or 32 character document identifier using ASCII letters or digits."); return; }
     const g = generation, n = nativeGeneration;
     nativeBusy = true; setBusy(mutation); text("native-feedback", "Reading once with saved device credentials…");
     try {

@@ -93,7 +93,7 @@ func New(creds *registration.Credentials, doer Doer, clock func() time.Time) (*C
 	return &Client{token: creds.ADPToken, key: key, doer: doer, clock: clock}, nil
 }
 func (c *Client) ReadProgress(ctx context.Context, asin string) (*Progress, error) {
-	if len(asin) != 10 {
+	if len(asin) != 10 && len(asin) != 32 {
 		return nil, failure(InvalidASIN)
 	}
 	for i := 0; i < len(asin); i++ {

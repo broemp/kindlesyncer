@@ -41,13 +41,27 @@ async function successAndValidation() {
   const missingTime = await app(); missingTime.enqueue("POST " + route, reply(response({ creation_time: undefined }))); await probe(missingTime); assert.equal(missingTime.get("native-creation-time").textContent, "Not supplied by provider.");
   const textOnly = await app(); const malicious = '<img src=x onerror="throw 1">'; textOnly.enqueue("POST " + route, reply(response({ creation_time: malicious, observed_at: malicious, raw: "SHOULD NOT RENDER" }))); await probe(textOnly);
   assert.equal(textOnly.get("native-creation-time").textContent, malicious); assert.equal(textOnly.get("native-observed-at").textContent, malicious); assert.equal(textOnly.get("native-creation-time").children.length, 0); assert.ok(!textOnly.get("native-result").textContent.includes("SHOULD NOT RENDER"));
-  for (const asin of ["", "B00000000", "B0000000000", "B00000000!", "Ｂ000000000", "B00000000é", " B000000000", "B000000000\n", "B00000000 "]) {
-    const invalid = await app(); await probe(invalid, asin); assert.equal(calls(invalid).length, 0); assert.match(invalid.get("native-feedback").textContent, /exactly 10 ASCII/); assert.equal(invalid.get("native-result").hidden, true); assert.equal(invalid.get("native-probe-button").disabled, false);
+  const htmlPattern = new RegExp("^(?:" + html.match(/id="native-asin"[^>]*pattern="([^"]+)"/)[1] + ")(?![\\s\\S])");
+  for (const asin of ["ABCDEFGHI1", "abcdefghij", "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", "abcdefghijklmnopqrstuvwxyz234567"]) assert.equal(htmlPattern.test(asin), true);
+  for (const asin of ["", "B00000000", "B0000000000", "a".repeat(31), "a".repeat(33), "B00000000!", "Ｂ000000000", "B00000000é", " B000000000", "B000000000\n", "B00000000 "]) {
+    assert.equal(htmlPattern.test(asin), false);
+    const invalid = await app(); await probe(invalid, asin); assert.equal(calls(invalid).length, 0); assert.match(invalid.get("native-feedback").textContent, /10 or 32 character document identifier/); assert.equal(invalid.get("native-result").hidden, true); assert.equal(invalid.get("native-probe-button").disabled, false);
   }
   for (const bad of [{ experimental: false }, { read_only: false }, { content_type: "EBOK" }, { record_type: "unknown" }, { location: 9007199254740992 }, { location: "123\n" }, { location: "" }, { location: "12.5" }, { location_kind: "guessed" }, { observed_at: undefined }, { creation_time: {} }]) {
     const invalid = await app(); invalid.enqueue("POST " + route, reply(response(bad))); await probe(invalid); assert.equal(invalid.get("native-result").hidden, true); assert.match(invalid.get("native-feedback").textContent, /response was not supported/);
   }
-  assert.match(html, /<label for="native-asin">/); assert.match(html, /id="native-asin"[^>]*pattern="\[A-Za-z0-9\]\{10\}"/);
+  assert.match(html, /<label for="native-asin">/); assert.match(html, /id="native-asin"[^>]*minlength="10" pattern="\[A-Za-z0-9\]\{10\}\|\[A-Za-z0-9\]\{32\}"/);
+  assert.doesNotMatch(html.match(/<input\b[^>]*id="native-asin"[^>]*>/)[0], /\bmaxlength\s*=/i);
+  // Model insertion from a paste into an empty input using the parsed HTML attribute.
+  // This is an offline DOM model, not an actual browser clipboard implementation.
+  const pasted = await app(), input = pasted.get("native-asin"), clipboard = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567X";
+  assert.equal(input.maxlength, undefined, "parsed input must not clip a paste");
+  const limit = input.maxlength === undefined ? Infinity : Number(input.maxlength);
+  input.value = clipboard.slice(0, limit); await pasted.fire("native-asin", "input");
+  assert.equal(input.value, clipboard); const beforePasteSubmit = pasted.calls.length;
+  await pasted.submit("native-probe-form"); assert.equal(input.value, clipboard);
+  assert.equal(pasted.calls.length, beforePasteSubmit, "overlength paste must not trigger any request");
+  assert.match(pasted.get("native-feedback").textContent, /10 or 32 character document identifier/);
   assert.match(html, /Send to Kindle \/ personal document \(PDOC\) candidates only/); assert.match(html, /Marketplace and entitlement compatibility are unknown/);
   assert.match(html, /does not create a new registration/); assert.match(html, /no writes, polling or sync/); assert.match(html, /NOT yet a KOReader locator/); assert.match(html, /No progress was written/);
   assert.ok(!/native progress reading is not implemented/i.test(html + source));

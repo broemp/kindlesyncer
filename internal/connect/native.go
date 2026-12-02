@@ -96,7 +96,7 @@ func (h *Handler) nativeProgress(w http.ResponseWriter, r *http.Request, id stri
 		nativeFailure(w, 400, "invalid_request", "Invalid request.")
 		return
 	}
-	if _, err = d.Token(); err != io.EOF || !seen || !asinRE.MatchString(asin) {
+	if _, err = d.Token(); err != io.EOF || !seen || !nativeProbeIDRE.MatchString(asin) {
 		nativeFailure(w, 400, "invalid_request", "Invalid request.")
 		return
 	}
