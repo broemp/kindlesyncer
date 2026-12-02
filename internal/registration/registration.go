@@ -420,8 +420,15 @@ func classifyUpstreamReason(r io.Reader) UpstreamReason {
 const maxPrivateKey = 64 << 10
 
 func validRSAKey(s string) bool {
+	_, err := ParseDevicePrivateKey(s)
+	return err == nil
+}
+
+// ParseDevicePrivateKey parses a bounded, complete RSA device key.
+func ParseDevicePrivateKey(s string) (*rsa.PrivateKey, error) {
+	invalid := errors.New("invalid device private key")
 	if len(s) > maxPrivateKey {
-		return false
+		return nil, invalid
 	}
 	s = strings.TrimSpace(s)
 	var der []byte
@@ -429,13 +436,13 @@ func validRSAKey(s string) bool {
 	if strings.HasPrefix(s, "-----BEGIN ") {
 		block, rest := pem.Decode([]byte(s))
 		if block == nil || len(bytes.TrimSpace(rest)) != 0 || len(block.Headers) != 0 || (block.Type != "RSA PRIVATE KEY" && block.Type != "PRIVATE KEY") {
-			return false
+			return nil, invalid
 		}
 		// pem.Decode searches past malformed blocks. Require the decoded
 		// block to be the only BEGIN marker and anchored at the input start,
 		// so a malformed prefix cannot be silently skipped.
 		if strings.Count(s, "-----BEGIN ") != 1 || !strings.HasPrefix(s, "-----BEGIN "+block.Type+"-----") {
-			return false
+			return nil, invalid
 		}
 		der = block.Bytes
 		pemType = block.Type
@@ -444,12 +451,12 @@ func validRSAKey(s string) bool {
 		// Use standard padded base64, not URL-safe base64, and reject
 		// internal whitespace rather than silently combining input.
 		if strings.ContainsAny(s, " \t\r\n") {
-			return false
+			return nil, invalid
 		}
 		var err error
 		der, err = base64.StdEncoding.Strict().DecodeString(s)
 		if err != nil {
-			return false
+			return nil, invalid
 		}
 	}
 	// ParsePKCS8PrivateKey does not reject bytes after the outer ASN.1
@@ -458,20 +465,26 @@ func validRSAKey(s string) bool {
 	var object asn1.RawValue
 	rest, err := asn1.Unmarshal(der, &object)
 	if err != nil || len(rest) != 0 || object.Class != asn1.ClassUniversal || object.Tag != asn1.TagSequence || !object.IsCompound {
-		return false
+		return nil, invalid
 	}
 	if pemType != "PRIVATE KEY" {
 		if key, err := x509.ParsePKCS1PrivateKey(der); err == nil {
-			return key.Validate() == nil
+			if key.Validate() != nil {
+				return nil, invalid
+			}
+			return key, nil
 		}
 		if pemType == "RSA PRIVATE KEY" {
-			return false
+			return nil, invalid
 		}
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(der)
 	if err != nil {
-		return false
+		return nil, invalid
 	}
 	key, ok := parsed.(*rsa.PrivateKey)
-	return ok && key.Validate() == nil
+	if !ok || key.Validate() != nil {
+		return nil, invalid
+	}
+	return key, nil
 }

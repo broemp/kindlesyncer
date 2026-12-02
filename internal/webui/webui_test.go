@@ -33,8 +33,8 @@ func TestHandler(t *testing.T) {
 // Verify the served embed is the new UI, not just a nonempty static asset.
 func TestAuthAndMappingsEmbedded(t *testing.T) {
 	for path, fragments := range map[string][]string{
-		"/":               {`id="login-form" hidden`, `id="sso-login" type="button" hidden`, `id="identity-subject"`, `id="mapping-form"`, `id="mapping-save"`, `id="mappings-current"`, `id="registration-consent" type="checkbox" required`},
-		"/assets/app.js":  {`"/api/auth"`, `data.login_path === "/auth/oidc/login"`, `class StaleRequest`, `function boundary()`, `function syncSession()`, `"/api/mappings"`, `mappingUncertain = true`, `init.headers["X-CSRF-Token"] = token`, `init.headers.Origin = window.location.origin`},
+		"/":               {`id="login-form" hidden`, `id="sso-login" type="button" hidden`, `id="identity-subject"`, `id="mapping-form"`, `id="mapping-save"`, `id="mappings-current"`, `id="registration-consent" type="checkbox" required`, `id="native-probe-form"`, `id="native-asin"`, `Read native progress (experimental)`, `id="native-location"`, `NOT yet a KOReader locator`, `id="native-library-load"`, `id="native-book"`, `id="native-library-books"`, `server-side only`, `first batch, incomplete`},
+		"/assets/app.js":  {`"/api/auth"`, `data.login_path === "/auth/oidc/login"`, `class StaleRequest`, `function boundary()`, `function syncSession()`, `"/api/mappings"`, `mappingUncertain = true`, `init.headers["X-CSRF-Token"] = token`, `init.headers.Origin = window.location.origin`, `"/api/connections/registration/progress"`, `n === nativeGeneration`, `function clearNativeProbe()`, `"/api/connections/registration/library"`, `data.complete !== false`, `confirmedNativeMappings`, `option.disabled = !supported`},
 		"/assets/app.css": {`.identity-panel`, `.mapping-row`, `overflow-wrap:anywhere`, `:focus-visible`},
 	} {
 		w := httptest.NewRecorder()

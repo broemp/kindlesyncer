@@ -1,8 +1,52 @@
 # Verified Artemis deployment
 
+## Last deployment and pending delivery
+
+Image `sha256:362dea1f123fc0e82c0b2acf4c9ae1e4d7bb28552f1b575505c9c2b56a6aa3d7`, tag `kindlesyncer:catalog-raw-validation-mxqahho1`, was observed healthy (12,418,216 bytes, Go1.27.4; 40-input manifest `8619dd8b926c406f105e6890e2ed8487ad8d9ad0ec654ede2fe0e866ad194a14`). Runtime auth/assets/health checks and synthetic live-tmpfs archive/filter passed. The RAW deadline configured for that rollout expired at `2026-12-01T20:10:19Z` without renewal. No production capture or provider action was performed in the rollout. Prior image `99142e…` is historical.
+
+Only the Compose image, raw deadline and dedicated private tmpfs changed. Protected contents and all recorded security fields and xattrs matched except **exactly three forward read-atime advances**: admin.env and two tenant credentials/registry paths. The technical owner explicitly accepted this one-time cutover exception, not a blanket relaxation; admin.env was not edited and no state or atimes were restored. Authelia, routes and the `json-file` 10m × 3 logging configuration remained unchanged. Source review closed conditionally: non-atomic check/unlink risk is accepted, not fixed, relying on the verified exclusive namespace and read-only operator conditions in [operations](OPERATIONS.md#temporary-catalog-diagnostics).
+
+The corrected AST/catalog source is not yet deployed. GitHub delivery and subsequent deployment are authorized but remain pending; a fresh delivery build is required, and the planned rollout leaves the raw environment and mount off. A historical token-only request returned 84 root-success items, but the current full client is live-unverified. Do not perform provider or credential tests until the human's revocation status is resolved. See [chooser guide](AMAZON_DOCUMENTS.md) and [validation](VALIDATION.md).
+
+## Historical image: manual native PDOC probe
+
+The following record describes the prior rollout, not the current image.
+
+Deployed image `sha256:5120d62360c28ba52638dc8b67c6e7b047baa2e2650fd24ef4b57e6ffa91c424`, tag kindlesyncer:native-probe-validation-qlwwsxnl, **12,262,568 bytes**, Go1.27.4 static scratch. Its 33-input manifest: `a955fcc2b9cd58f625a56a6dcc4cc35c44191d0ef3fd4cd592a99305e54b11a7`. Container `551e06ddf5bb7884170903a5bed2e37795fa31d2db2f3f70b69b2b357fa74d88`, started2026-11-30T18:03:09.1926195Z, healthy/restart0. Accepted source review, independent127 top-level+321 subtests/race/vet/modules/static amd64+arm64/fourNode/integratedTLS-OIDC-browser tests and exact local/remote source receipts precede rollout. Candidate was reused without rebuild/pull.
+
+Open a fresh https://kindlesyncer.broe.me/ and SSO if prompted; existing device credentials are preserved, so **do not register again**. In the native-registration card, enter a Send to Kindle/PDOC ASIN and explicitly select **Read native progress (experimental)**. One in-flight and one attempt per60 seconds; no implicit startup/login/status/poll reads, no refresh/fallback and no progress writes. The raw decimal location is not yet a KOReader locator or sync. See NATIVE_PROGRESS_PROBE.md. Deployment performed no authenticated native probe; authorization/market compatibility remains for the user's explicit read.
+
+Only Compose's image changed; app-only recreation, no Authelia/client/secret/auth/route changes. Existing legacy AND tenant credentials/state contents, inode, UID/GID, mode, size, mtime and ctime were preserved. **Atime exception:** the first cutover passed runtime acceptance but its strict guard reverted only image/Compose after normal startup advanced access times on two existing files (encrypted tenant credentials and tenant registry). After exact diagnosis the owner authorized a second cutover with that narrowly limited read-atime exception; nothing, including atimes, was restored. Successful retry used a fresh baseline and had no further protected content/metadata differences. Do not claim all metadata identical across both attempts.
+
+Private HTTPS health/UI/CSS/JS200 and exact assets/manual form, OIDC metadata, unauthenticated new probe401 plus existingAPI401, issuer302/PKCE/state/nonce/secureLaxcookie passed. Public8443=404, oneapp/no relay/noports/compose-only/private route remain. No actual user login/token exchange/registration/provider request/write occurred during rollout. Issuer auth.broe.me/client kindlesyncer and legacy owner unset remain unchanged.
+
+Private evidence: maintenance/kindlesyncer/native-probe-build.qLWwSXnL, successful retry under rollout-retry-one. Immediate image-only rollback tag kindlesyncer:rollback-pre-native-qlwwsxnl retains ddc7ee20…. Verify live identity/concurrency before recovery; never restore vault/registry/database/keys/mappings/atimes or shared provider config. Root/remote operations docs record the atime-only exception explicitly.
+
+## Historical callback compatibility fix (prior image)
+
+The reviewed scope-parameter fix is deployed as `kindlesyncer:oidc-scope-validation-4nktf7yy`, image `sha256:ddc7ee20154eb38533f4fa6822f04af08f29b3257bd1d51aee520f4cee73ea28` (12,229,800 bytes, Go1.27.4). Its31-input manifest was `d6400c990c907ea8aebc16925a4351ecb5839fb7a86b19c871e08de324fd3e9f`; only production delta is internal/connect/oidc.go, hash b1408674de11f7215128a497d40eb7480c81b73eb50a978c74f83087a12c220b. The initial activation record below describes the prior image, not the active container.
+
+The human's original callback included singleton code/iss/scope/state and was rejected before token exchange. Callback scope is now allowed only as ignored ancillary metadata; duplicate/bounds/state/cookie/issuer/PKCE/token/session checks remain. Realistic TLS/mock-browser regressions and focused source review passed. Fresh static/scratch/network-none smoke and app-only deployment acceptance passed: healthy restart0, trusted private UI/assets, metadata/API401/login redirect/secureflowcookie/PKCE, public404, oneapp/noports/compose-only. All protected contents/metadata stayed equal except Compose image; Authelia, auth settings, secrets and all state were unchanged. No IdP restart, actual callback replay, token exchange or provider operation.
+
+Open a **fresh https://kindlesyncer.broe.me/** and choose **Sign in with SSO**; do not reload the failed callback URL. Human live token/claims/tenant verification remains. Legacy owner is still unset. Private evidence: maintenance/kindlesyncer/oidc-scope-build.4nKtF7yy; scoped image rollback tag kindlesyncer:rollback-pre-scope-4nktf7yy retains prior474ec56. Never restore state or shared configuration for this image-only change.
+
+## Initial OIDC activation record (prior image)
+
+User-authorized activation on2026-11-30 deployed the accepted Go1.27.4 scratch image `sha256:474ec56d8d84884ca2ecc4b1173079291ec5f693a5c9f331a096750dddfc5809` (12,229,800 bytes), tag kindlesyncer:oidc-validation-zkpkb7sy, manifest `0c962bd01f6409ec8582063f8acb163fd35094466896e51868f6bf4a83112099`. All31 local production inputs matched. Container after restart acceptance: `20f5e081a77e8336a3f9a6375ad82c60bec72d2d1ac23045be4f623a2152821f`.
+
+Authentication is now **OIDC**, issuer **https://auth.broe.me**, client ID **kindlesyncer**, callback **https://kindlesyncer.broe.me/auth/oidc/callback**. Existing Authelia v4.39.28 provider was reused; only the confidential client was added, with code/S256/openid/client_secret_basic and built-in two_factor policy. MFA is required; that policy is not a group allowlist. Unrelated clients/keys/policies were preserved, and installed-version config validation plus trusted discovery/login readiness passed.
+
+The existing external admin.env now holds OIDC settings; its original admin secret is preserved but disabled as an access path in OIDC mode. New secret file `/mnt/apps/v2/state/kindlesyncer/secrets/oidc-client-secret` is0600 UID/GID10001 and bound read-only to /run/secrets/oidc-client-secret. The provider stores its official PBKDF2-SHA512 digest; neither value belongs in chat/source/logs. Compose root still contains exactly compose.yaml. New users use data/observer.sqlite3.users; the **legacy owner is unset**, so original DB/vault/key/config stay unassigned, unopened and content/metadata-preserved. No vault rewrite or automatic owner claim.
+
+Initial and restarted acceptance passed: private HTTPS health/UI/assets, source-matched assets, OIDC metadata, unauthenticated API401/legacy login401, secure five-minute Lax flow cookie, login302 with state/nonce/S256 to the verified issuer, and IdP303 to its own login. Actual Chromium verified TLS/SSO button/hidden token form. One app/no relay/no ports/public8443=404 remain. No user login/token exchange, principal provisioning, Amazon/kosync request or native registration occurred. **Next human step:** sign in with existing Authelia account+MFA; first workspace is empty until explicit verified-subject legacy-owner assignment. See AUTHENTICATION.md; never share session data or subjects in chat.
+
+Private transaction evidence/backups: `/mnt/apps/v2/maintenance/kindlesyncer/oidc-activation.4tthf91c/`. Immediately prior actual image was `sha256:87b3f2f11ab9914f277c602481c456e9aa03b6220626642f32f3b4841c148517`, retained as kindlesyncer:rollback-pre-oidc-4tthf91c. Recovery is scoped image+OIDC settings/secret mount and, if needed, only the exact new client fragment in current Authelia config after validating no concurrent edits. Never restore shared config wholesale or DB/vault/master key/user state. Do not rerun the one-shot activation script as a startup/rollback command. An initial readiness-template failure was rolled back before touching the app; corrected trusted-HTTPS readiness completed successfully.
+
+The historical verification/deployment records below do not override this active image/authentication state.
+
 ## Access and current topology
 
-Open **https://kindlesyncer.broe.me** on the local network. Local DNS **10.0.0.200** resolves it to **10.0.0.2**; no AAAA record is used. The existing trusted certificate covers `*.broe.me`. Login uses the unchanged admin token in private `/mnt/apps/v2/state/kindlesyncer/admin.env`; never put it in chat, URLs, command arguments or shared recordings.
+Open **https://kindlesyncer.broe.me** on the local network. Local DNS **10.0.0.200** resolves it to **10.0.0.2**; no AAAA record is used. The existing trusted certificate covers `*.broe.me`. Use **Sign in with SSO** through auth.broe.me. The original admin token remains private in admin.env for deliberate recovery only; it is not accepted in OIDC mode.
 
 ```text
 local browser -> Traefik private https:443 + existing private-IP allowlist
@@ -34,7 +78,7 @@ Standalone defaults remain loopback-only. Production explicitly sets `host: 0.0.
 
 State/config parent directories are0700; admin.env is0600, owned by broemp. Entire data/secrets trees retain0700 and UID/GID10001. The master key remains exactly32 raw bytes,0600, UID/GID10001. Config is nonsecret0644. The inactive relay config was moved into private maintenance material, not left mounted or active.
 
-## OIDC candidate verification (not deployed)
+## Historical isolated OIDC image verification (before activation)
 
 The optional OIDC/per-user candidate was independently built off-folder as `kindlesyncer:oidc-validation-zkpkb7sy`, image `sha256:474ec56d8d84884ca2ecc4b1173079291ec5f693a5c9f331a096750dddfc5809`,12,229,800 bytes. All31 transferred production inputs matched receipts (manifest `0c962bd01f6409ec8582063f8acb163fd35094466896e51868f6bf4a83112099`). Refreshed builder and binary are Go1.27.4; scratch export confirmed static amd64, CA roots and no shell/package manager. A disposable network-none/nonroot/read-only/tmpfs-only container with a dummy admin token passed legacy health checks; all temporary containers and the exact verified context were removed. No live OIDC/provider account or production state was used. Evidence is private under maintenance/kindlesyncer/oidc-image-verification.zKpKb7sY.
 

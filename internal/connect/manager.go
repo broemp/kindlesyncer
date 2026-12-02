@@ -9,6 +9,7 @@ import (
 	"kindlesyncer/internal/amazon"
 	"kindlesyncer/internal/config"
 	"kindlesyncer/internal/kosync"
+	"kindlesyncer/internal/nativekindle"
 	"kindlesyncer/internal/registration"
 )
 
@@ -18,10 +19,25 @@ type AmazonReader interface {
 type KosyncReader interface {
 	ReadProgress(context.Context, string) (*kosync.Progress, error)
 }
+type NativeReader interface {
+	ReadProgress(context.Context, string) (*nativekindle.Progress, error)
+}
+type LibraryReader interface {
+	ReadLibrary(context.Context) (*nativekindle.LibraryResult, error)
+}
+type RawLibraryCapture interface {
+	Active() bool
+	WithConsent(context.Context) context.Context
+}
+
 type Factories struct {
-	Amazon func(config.Credentials) (AmazonReader, error)
-	Kosync func(config.Credentials) (KosyncReader, error)
-	Clock  func() time.Time
+	Library      func(*registration.Credentials) (LibraryReader, error)
+	Native       func(*registration.Credentials) (NativeReader, error)
+	Amazon       func(config.Credentials) (AmazonReader, error)
+	Kosync       func(config.Credentials) (KosyncReader, error)
+	Clock        func() time.Time
+	LibraryDebug nativekindle.LibraryDebugOptions
+	LibraryRaw   RawLibraryCapture
 	// Shared provider gate bounds actual network reads across tenants.
 	Gate chan struct{}
 }
@@ -49,14 +65,18 @@ type providerState struct {
 	delay      time.Duration
 }
 type Manager struct {
-	mu           sync.Mutex
-	vault        *Vault
-	creds        credentials
-	factories    Factories
-	a            AmazonReader
-	k            KosyncReader
-	as, ks       providerState
-	agate, kgate chan struct{}
+	mu               sync.Mutex
+	vault            *Vault
+	creds            credentials
+	factories        Factories
+	a                AmazonReader
+	k                KosyncReader
+	as, ks           providerState
+	agate, kgate     chan struct{}
+	nativeBusy       bool
+	nativeGeneration uint64
+	nativeUntil      time.Time
+	libraryUntil     time.Time
 }
 
 var ErrUnavailable = errors.New("connection is not available")
@@ -67,6 +87,14 @@ func NewManager(v *Vault, env config.Credentials, f Factories) (*Manager, error)
 	}
 	if f.Clock == nil {
 		f.Clock = time.Now
+	}
+	if f.Library == nil {
+		f.Library = func(c *registration.Credentials) (LibraryReader, error) {
+			return nativekindle.NewLibrary(c, nil, f.Clock, f.LibraryDebug)
+		}
+	}
+	if f.Native == nil {
+		f.Native = func(c *registration.Credentials) (NativeReader, error) { return nativekindle.New(c, nil, f.Clock) }
 	}
 	if f.Amazon == nil {
 		f.Amazon = func(c config.Credentials) (AmazonReader, error) {
@@ -126,13 +154,13 @@ func (m *Manager) reset(s *providerState, configured bool, mode string) {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	reg := RegistrationStatus{Available: true, Experimental: true, State: "not_registered", Message: "Experimental Audible iPhone compatibility profile. Native progress reading is not implemented. Cloud Reader is separate."}
+	reg := RegistrationStatus{Available: true, Experimental: true, State: "not_registered", Message: "Experimental Audible iPhone compatibility profile. Manual experimental PDOC read available; automatic sync, conversion and writes are not implemented. Cloud Reader is separate."}
 	if m.creds.Native != nil {
 		reg.State = "registered_unverified"
 		if marketplace, err := registration.ParseMarketplace(string(m.creds.Native.Marketplace)); err == nil {
 			reg.Marketplace = marketplace
 		}
-		reg.Message = "Device credentials saved. Native progress reading is not implemented. Cloud Reader is separate and is not connected by registration. Local deletion does not revoke the Amazon device."
+		reg.Message = "Device credentials saved. Manual experimental PDOC read available; automatic sync, conversion and writes are not implemented. Cloud Reader is separate and is not connected by registration. Local deletion does not revoke the Amazon device."
 	}
 	return Status{m.as.status, m.ks.status, reg}
 }
@@ -202,6 +230,8 @@ func (m *Manager) Disconnect(provider string) error {
 	case "kosync":
 		m.k = nil
 		m.reset(&m.ks, false, "")
+	case "registration":
+		m.nativeGeneration++
 	}
 	return nil
 }

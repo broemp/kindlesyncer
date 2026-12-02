@@ -17,6 +17,7 @@ class Node {
   append(...nodes) { nodes.forEach(node => { node.parent = this; this.children.push(node); }); }
   replaceChildren(...nodes) { this.children = []; this._text = ""; this.append(...nodes); }
   addEventListener(event, callback) { this.events[event] = callback; }
+  setAttribute(name, value) { this[name] = String(value); }
   removeAttribute(name) { delete this[name]; }
   focus() { this.document.activeElement = this; }
   descendants() { return this.children.flatMap(child => [child, ...child.descendants()]); }
@@ -57,6 +58,8 @@ async function app(options = {}) {
     if (requestPath === "/api/status") return reply({ poller_alive: true, polling: false });
     if (requestPath === "/api/books") return reply({ books: [] });
     if (requestPath === "/api/mappings") { if (call.method === "PUT") saved = call.body.books; return reply({ books: saved }); }
+    if (requestPath === "/api/connections/registration/library") return reply({ source: "amazon_website", experimental: true, complete: false, books: [{ asin: "B000000000", title: "Synthetic Amazon document" }], observed_at: "2026-01-02T03:05:06Z" });
+    if (requestPath === "/api/connections/registration/progress") return reply({ experimental: true, read_only: true, content_type: "PDOC", record_type: "kindle.lpr", location: "90071992547409931234567890", location_kind: "integer", creation_time: "2026-01-02T03:04:05Z", observed_at: "2026-01-02T03:05:06Z" });
     if (requestPath === "/api/amazon/registration/start") return reply({ transaction_id: call.body.marketplace + "-transaction", marketplace: call.body.marketplace, login_url: `https://www.amazon.${call.body.marketplace === "de" ? "de" : "com"}/ap/signin?synthetic=1` });
     if (requestPath === "/api/amazon/registration/complete" || requestPath.startsWith("/api/connections/") || requestPath === "/api/amazon/registration") return reply({ ok: true });
     throw new Error("Unexpected synthetic request: " + key);

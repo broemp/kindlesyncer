@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"kindlesyncer/internal/config"
 )
@@ -62,10 +63,18 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		if lookup == nil {
 			lookup = os.LookupEnv
 		}
-		var creds config.Credentials
-		creds, err = cfg.Credentials(lookup)
+		deps.LibraryDebug, err = amazonDebugOptions(lookup, deps.Clock, stdout)
 		if err == nil {
-			err = Run(ctx, cfg, creds, *once, deps)
+			var until time.Time
+			until, err = amazonRawDebugDeadline(lookup, deps.Clock)
+			if err == nil {
+				var creds config.Credentials
+				creds, err = cfg.Credentials(lookup)
+				if err == nil {
+					deps.LibraryRaw = startAmazonRawDebug(until, deps.Clock, stdout)
+					err = Run(ctx, cfg, creds, *once, deps)
+				}
+			}
 		}
 	}
 	if err != nil {

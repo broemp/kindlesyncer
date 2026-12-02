@@ -16,6 +16,7 @@ import (
 	"kindlesyncer/internal/config"
 	"kindlesyncer/internal/connect"
 	"kindlesyncer/internal/kosync"
+	"kindlesyncer/internal/nativekindle"
 	"kindlesyncer/internal/observer"
 	"kindlesyncer/internal/webui"
 )
@@ -87,6 +88,11 @@ func PollingCallback(a AmazonReader, k KosyncReader, clock func() time.Time) obs
 	}
 }
 
+type LibraryRawLifecycle interface {
+	connect.RawLibraryCapture
+	Close()
+}
+
 // Dependencies permits offline composition; nil fields select production defaults.
 type Dependencies struct {
 	LookupEnv      func(string) (string, bool)
@@ -94,6 +100,8 @@ type Dependencies struct {
 	AmazonFactory  func(config.Credentials) (AmazonReader, error)
 	KosyncFactory  func(config.Credentials) (KosyncReader, error)
 	Clock          func() time.Time
+	LibraryDebug   nativekindle.LibraryDebugOptions // process opt-in, catalog only
+	LibraryRaw     LibraryRawLifecycle
 	Registration   connect.RegistrationClient
 	OIDCHTTPClient *http.Client // controlled TLS IdP fixtures; nil uses system roots
 	// Listen overrides listener creation for offline testing. NewServer still
@@ -103,6 +111,9 @@ type Dependencies struct {
 
 // Run creates private state, performs one poll or serves until cancellation.
 func Run(ctx context.Context, cfg config.Config, creds config.Credentials, once bool, deps Dependencies) error {
+	if deps.LibraryRaw != nil {
+		defer deps.LibraryRaw.Close()
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -138,7 +149,7 @@ func Run(ctx context.Context, cfg config.Config, creds config.Credentials, once 
 	if err != nil {
 		return err
 	}
-	manager, err := connect.NewManager(vault, creds, connect.Factories{Amazon: af, Kosync: kf, Clock: deps.Clock})
+	manager, err := connect.NewManager(vault, creds, connect.Factories{Amazon: af, Kosync: kf, Clock: deps.Clock, LibraryDebug: deps.LibraryDebug, LibraryRaw: deps.LibraryRaw})
 	if err != nil {
 		return err
 	}

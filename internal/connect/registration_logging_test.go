@@ -15,7 +15,7 @@ import (
 )
 
 const registrationStartLog = "event=registration_start code=registration_started http_status=200 upstream_status=0"
-const registrationSavedLog = "event=registration_complete code=registration_credentials_saved http_status=200 upstream_status=0 credentials_saved=true native_progress_supported=false"
+const registrationSavedLog = "event=registration_complete code=registration_credentials_saved http_status=200 upstream_status=0 credentials_saved=true native_progress_verified=false"
 
 func captureRegistrationLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()
@@ -46,7 +46,7 @@ func assertRegistrationLogs(t *testing.T, logs *bytes.Buffer, expected ...string
 
 func assertRegistrationSavedCopy(t *testing.T, message string) {
 	t.Helper()
-	for _, text := range []string{"Device credentials saved.", "Native progress reading is not implemented.", "Cloud Reader is separate"} {
+	for _, text := range []string{"Device credentials saved.", "Manual experimental PDOC read available; automatic sync, conversion and writes are not implemented.", "Cloud Reader is separate"} {
 		if !strings.Contains(message, text) {
 			t.Fatal("registration copy does not explain the saved-credentials-only outcome")
 		}
@@ -222,7 +222,7 @@ func TestRegistrationRouterRejectsUnsupportedWithoutLogs(t *testing.T) {
 func TestRegistrationStoredStatusCopyAndNoPollLogging(t *testing.T) {
 	logs := captureRegistrationLogs(t)
 	h, m, _, _ := testHandler(t)
-	if !strings.Contains(m.Status().Registration.Message, "Native progress reading is not implemented.") {
+	if !strings.Contains(m.Status().Registration.Message, "Manual experimental PDOC read available; automatic sync, conversion and writes are not implemented.") {
 		t.Fatal("unregistered status implies an implemented native reader")
 	}
 	h.options.Registration = &fakeRegistration{}

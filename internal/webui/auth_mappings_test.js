@@ -8,8 +8,12 @@ async function loginB(ui) {
   assert.equal(ui.get("desk").hidden, false);
 }
 function assertCleared(ui) {
-  for (const id of ["token", "cookie", "device-token", "credential", "url", "username", "asin", "landing-url"]) assert.equal(ui.get(id).value, "", id + " cleared");
+  for (const id of ["token", "cookie", "device-token", "credential", "url", "username", "asin", "landing-url", "native-asin"]) assert.equal(ui.get(id).value, "", id + " cleared");
   for (const id of ["identity-issuer", "identity-subject", "amazon-message", "kosync-message", "amazon-feedback", "kosync-feedback", "registration", "registration-feedback", "poll-status", "mappings-current"]) assert.equal(ui.get(id).textContent, "", id + " cleared");
+  assert.equal(ui.get("native-library-books").textContent, ""); assert.equal(ui.get("native-library-feedback").textContent, ""); assert.equal(ui.get("native-library-observed").textContent, "");
+  assert.equal(ui.get("native-library-controls")["aria-busy"], "false"); assert.equal(ui.get("native-book").descendants().filter(node => node.tagName === "option").length, 1);
+  assert.equal(ui.get("native-result").hidden, true); assert.equal(ui.get("native-probe-form")["aria-busy"], "false");
+  for (const id of ["native-location", "native-creation-time", "native-observed-at", "native-feedback"]) assert.equal(ui.get(id).textContent, "", id + " cleared");
   assert.equal(ui.rows().length, 0); assert.equal(ui.get("books").children.length, 0);
   assert.equal(ui.get("registration-link").href, undefined); assert.equal(ui.get("registration-step").hidden, true);
   assert.equal(ui.get("registration-consent").checked, false); assert.equal(ui.get("registration-marketplace").value, "de");

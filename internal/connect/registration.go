@@ -46,6 +46,7 @@ func (m *Manager) saveNative(native *registration.Credentials) error {
 		return err
 	}
 	m.creds = c
+	m.nativeGeneration++
 	return nil
 }
 func (h *Handler) registration(w http.ResponseWriter, r *http.Request, sessionID string, bearer bool) {
@@ -178,7 +179,7 @@ func (h *Handler) registration(w http.ResponseWriter, r *http.Request, sessionID
 			return
 		}
 		outcome.code, outcome.status = "registration_credentials_saved", 200
-		send(w, 200, map[string]string{"state": "registered_unverified", "message": "Device credentials saved. Native progress reading is not implemented. Cloud Reader is separate and is not connected by registration."})
+		send(w, 200, map[string]string{"state": "registered_unverified", "message": "Device credentials saved. Manual experimental PDOC read available; automatic sync, conversion and writes are not implemented. Cloud Reader is separate and is not connected by registration."})
 	}
 }
 func registrationFailure(w http.ResponseWriter, status int, code, message string) {
@@ -252,7 +253,7 @@ func logRegistrationOutcome(event registrationEvent, code string, status, upstre
 		upstream = 0
 	}
 	if event == registrationComplete && code == "registration_credentials_saved" && status == http.StatusOK {
-		log.Printf("event=registration_complete code=registration_credentials_saved http_status=200 upstream_status=%d credentials_saved=true native_progress_supported=false", upstream)
+		log.Printf("event=registration_complete code=registration_credentials_saved http_status=200 upstream_status=%d credentials_saved=true native_progress_verified=false", upstream)
 		return
 	}
 	if event == registrationComplete && code == string(registration.CodeUpstreamRejected) && upstream != 0 {

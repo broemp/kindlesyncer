@@ -5,12 +5,26 @@
   const text = (id, value) => { $(id).textContent = value || ""; };
   let auth = null, csrf = null, generation = 0, transaction = null, registrationGeneration = 0;
   let refreshing = false, sessionSnapshot = null, mutation = false, mappingDraft = [], mappingsLoaded = false, mappingUncertain = false;
-  const registrationSavedText = "Device credentials saved. Native progress reading is not implemented. Cloud Reader is separate and is not connected by registration.";
+  // Credential generation changes only at native/auth boundaries, not when choosing or reading a book.
+  let nativeGeneration = 0, nativeBusy = false, libraryBusy = false;
+  let libraryBooks = [], confirmedNativeMappings = null, observedNativeMappings = [], nativeChoices = [];
+  const registrationSavedText = "Device credentials saved. A manual experimental read probe is available; native progress access is not verified by registration. Automatic sync, conversion and writes are not implemented. Cloud Reader is separate and is not connected by registration.";
+  // Only these fixed endpoint codes may be shown; never reflect arbitrary response codes.
+  const libraryDiagnosticStages = new Set(["cookie_exchange", "cookie_schema", "csrf_page", "catalog_request", "catalog_schema"]);
+  const libraryDiagnosticReasons = new Set(["invalid_json_object", "invalid_success", "success_false", "missing_items", "ambiguous_items", "invalid_wrapper", "invalid_items", "items_limit", "invalid_item", "invalid_asin", "duplicate_asin", "invalid_title"]);
+  const libraryErrorCodes = new Set([
+    "native_library_invalid_request", "native_library_session_required", "native_library_session_ended",
+    "native_library_forbidden", "native_library_not_registered", "native_library_missing_refresh_token",
+    "native_library_credentials_changed", "native_library_rate_limited", "native_library_invalid_credentials",
+    "native_library_unauthorized", "native_library_redirect_rejected", "native_library_challenge",
+    "native_library_unsupported_response", "native_library_unavailable", "native_library_raw_capture_unavailable"
+  ]);
   class StaleRequest extends Error {}
   function guard(g) { if (g !== generation) throw new StaleRequest(); }
   function clearRegistrationPending() {
     registrationGeneration++; transaction = null; $("landing-url").value = "";
     $("registration-link").removeAttribute("href"); show("registration-step", false);
+    clearNativeProbe();
   }
   // Every authentication boundary invalidates ALL work and private UI, including failures/finally.
   function boundary() {
@@ -29,8 +43,10 @@
   function signedOut(message = "") {
     boundary(); show("startup", false); show("login", !!auth); text("login-message", message);
   }
-  async function api(path, options = {}, g = generation, token = csrf) {
-    guard(g);
+  async function api(path, options = {}, g = generation, token = csrf, current = () => true) {
+    // Check credential-scoped work BEFORE handling a response (especially a stale 401).
+    const check = () => { guard(g); if (!current()) throw new StaleRequest(); };
+    check();
     const init = { credentials: "same-origin", cache: "no-store", ...options, headers: { ...options.headers } };
     if (init.method && init.method !== "GET") {
       init.headers["Content-Type"] = "application/json";
@@ -38,15 +54,21 @@
       if (token) init.headers["X-CSRF-Token"] = token;
       if (init.body === undefined) init.body = "{}";
     }
-    const response = await fetch(path, init); guard(g);
+    const response = await fetch(path, init); check();
     let data = {}; try { data = await response.json(); } catch (_) { /* generic error below */ }
-    guard(g);
+    check();
     if (!response.ok) {
       if (response.status === 401 && path !== "/api/login" && path !== "/api/auth") {
         signedOut("Your session has ended. Please sign in again."); throw new StaleRequest();
       }
       const error = new Error(typeof data.error === "string" ? data.error : "Request failed. Please try again.");
-      error.status = response.status; throw error;
+      error.status = response.status;
+      if (path === "/api/connections/registration/library" && libraryErrorCodes.has(data.code)) {
+        error.libraryCode = data.code;
+        if (libraryDiagnosticStages.has(data.diagnostic_stage)) error.libraryStage = data.diagnostic_stage;
+        if (data.code === "native_library_unsupported_response" && error.libraryStage === "catalog_schema" && libraryDiagnosticReasons.has(data.diagnostic_reason)) error.libraryReason = data.diagnostic_reason;
+      }
+      throw error;
     }
     return data;
   }
@@ -54,6 +76,14 @@
     document.querySelectorAll("#desk button, #desk input, #desk textarea, #desk select, #login button").forEach(node => {
       if (node.id !== "logout") node.disabled = busy;
     });
+    const nativeWorking = nativeBusy || libraryBusy;
+    $("native-probe-button").disabled = busy || nativeWorking;
+    $("native-library-load").disabled = busy || nativeWorking;
+    $("native-library-raw-capture").disabled = busy || nativeWorking;
+    $("native-asin").disabled = busy || nativeWorking;
+    $("native-book").disabled = busy || nativeWorking || nativeChoices.length === 0;
+    $("native-probe-form").setAttribute("aria-busy", String(nativeBusy));
+    $("native-library-controls").setAttribute("aria-busy", String(libraryBusy));
     $("mapping-save").disabled = busy || !mappingsLoaded || mappingUncertain;
     $("mapping-add").disabled = busy || !mappingsLoaded || mappingDraft.length >= 100;
   }
@@ -111,7 +141,7 @@
   function registrationStatusText(status) {
     const marketplace = status.marketplace === "de" ? " Amazon.de (Germany)." : status.marketplace === "us" ? " Amazon.com (US)." : "";
     if (status.state === "registered_unverified") return registrationSavedText + marketplace + " Local deletion does not revoke the Amazon device.";
-    return status.message || (status.available ? "Experimental registration available. Native progress reading is not implemented. Cloud Reader is separate." : "Native registration is not currently available.");
+    return status.message || (status.available ? "Experimental registration available. A manual experimental read probe is available; automatic sync, conversion and writes are not implemented. Cloud Reader is separate." : "Native registration is not currently available.");
   }
   async function loadConnections(g) {
     try {
@@ -160,7 +190,10 @@
         try { const status = await api("/api/status", {}, g); guard(g); text("poll-status", pollStatusText(status)); }
         catch (e) { if (g === generation) text("poll-status", "Status unavailable: " + e.message); }
       })(), (async () => {
-        try { const data = await api("/api/books", {}, g); guard(g); renderBooks(data.books); }
+        try {
+          const n = nativeGeneration, data = await api("/api/books", {}, g); guard(g); renderBooks(data.books);
+          if (n === nativeGeneration) { observedNativeMappings = mappingChoices(data.books); renderNativeChoices(); }
+        }
         catch (e) { if (g === generation) text("books-message", "Books unavailable: " + e.message); }
       })()]);
     } finally { if (g === generation) refreshing = false; }
@@ -234,11 +267,106 @@
     const r = registrationGeneration;
     await api("/api/amazon/registration/complete", { method: "POST", body: JSON.stringify({ transaction_id: pending.id, landing_url: landing }) }, g); guard(g);
     if (r !== registrationGeneration) return;
-    text("registration-feedback", registrationSavedText); await loadConnections(g); guard(g);
+    clearNativeProbe(); text("registration-feedback", registrationSavedText); await loadConnections(g); guard(g);
   }); });
   $("registration-delete").addEventListener("click", () => {
     if (!confirm("Remove local native credentials? This does not deregister the device on Amazon.")) return;
-    runMutation("registration-feedback", async g => { await api("/api/amazon/registration", { method: "DELETE" }, g); guard(g); clearRegistrationPending(); text("registration-feedback", "Local credentials removed. Use Amazon device management for remote revocation."); await loadConnections(g); guard(g); });
+    runMutation("registration-feedback", async g => { clearRegistrationPending(); await api("/api/amazon/registration", { method: "DELETE" }, g); guard(g); text("registration-feedback", "Local credentials removed. Use Amazon device management for remote revocation."); await loadConnections(g); guard(g); });
+  });
+  function clearNativeResult() {
+    show("native-result", false);
+    ["native-result-asin", "native-location", "native-location-kind", "native-content-type", "native-record-type", "native-creation-time", "native-observed-at", "native-feedback"].forEach(id => text(id, ""));
+  }
+  function clearNativeProbe() {
+    nativeGeneration++; nativeBusy = false; libraryBusy = false;
+    confirmedNativeMappings = null; observedNativeMappings = []; clearNativeLibrary();
+    $("native-asin").value = ""; clearNativeResult(); setBusy(mutation);
+  }
+  function nativeAsinSupported(asin) { return typeof asin === "string" && asin.length === 10 && !/[^A-Za-z0-9]/.test(asin); }
+  function mappingChoices(books) {
+    return Array.isArray(books) ? books.filter(book => book && typeof book.asin === "string" && typeof book.id === "string").map(book => ({ asin: book.asin, title: book.id })) : [];
+  }
+  function renderNativeChoices() {
+    const select = $("native-book"), placeholder = element("option", "", "Choose a saved mapping or Amazon document…");
+    placeholder.value = ""; select.replaceChildren(placeholder); nativeChoices = [];
+    const sources = [["Saved mappings (server-confirmed)", confirmedNativeMappings === null ? observedNativeMappings : confirmedNativeMappings], ["Amazon documents (first batch, incomplete)", libraryBooks]];
+    for (const [label, books] of sources) {
+      if (!books.length) continue;
+      const group = document.createElement("optgroup"); group.label = label;
+      books.forEach(book => {
+        const supported = nativeAsinSupported(book.asin), option = element("option", "", (book.title || "Untitled document") + " — ASIN: " + book.asin + (supported ? "" : " (unsupported by the 10-character progress probe)"));
+        option.value = String(nativeChoices.length); option.disabled = !supported;
+        nativeChoices.push({ asin: book.asin, title: book.title, source: label }); group.append(option);
+      });
+      select.append(group);
+    }
+    select.value = ""; text("native-selection", "");
+    text("native-mappings-note", (confirmedNativeMappings === null ? observedNativeMappings : confirmedNativeMappings).length ? "Saved mappings come only from this session’s server-confirmed books, not unsaved edits. A mapping does not establish PDOC compatibility." : "No saved mappings received for this account. Load Amazon documents or enter a PDOC ASIN manually.");
+    setBusy(mutation);
+  }
+  function clearNativeLibrary() {
+    $("native-library-raw-capture").checked = false;
+    libraryBooks = []; text("native-library-feedback", ""); text("native-library-observed", "");
+    $("native-library-books").replaceChildren(); $("native-library-details").open = false; show("native-library-details", false); renderNativeChoices();
+  }
+  $("native-book").addEventListener("change", () => {
+    if (!csrf || mutation || nativeBusy || libraryBusy) return;
+    const book = nativeChoices.find((_, index) => String(index) === $("native-book").value);
+    if (!book || !nativeAsinSupported(book.asin)) return;
+    $("native-asin").value = book.asin; clearNativeResult();
+    text("native-selection", book.source + ": " + (book.title || "Untitled document") + " — ASIN: " + book.asin + ". Selected only; use Read native progress to make a request.");
+  });
+  $("native-asin").addEventListener("input", () => {
+    if (nativeBusy || libraryBusy || mutation) return;
+    $("native-book").value = ""; text("native-selection", ""); clearNativeResult();
+  });
+  $("native-library-load").addEventListener("click", async () => {
+    if (!csrf || mutation || nativeBusy || libraryBusy) return;
+    const rawConsent = $("native-library-raw-capture").checked;
+    const g = generation, n = nativeGeneration; clearNativeLibrary();
+    libraryBusy = true; setBusy(mutation); text("native-library-feedback", "Loading one experimental Amazon document batch…");
+    try {
+      const data = await api("/api/connections/registration/library", { method: "POST", body: rawConsent ? '{"debug_raw":true}' : "{}" }, g, csrf, () => n === nativeGeneration);
+      guard(g); if (n !== nativeGeneration) return;
+      if (!data || data.source !== "amazon_website" || data.experimental !== true || data.complete !== false || !Array.isArray(data.books) || !data.books.every(book => book && typeof book.asin === "string" && typeof book.title === "string") || typeof data.observed_at !== "string" || !data.observed_at) throw new Error("Amazon document response was not supported.");
+      libraryBooks = data.books.map(book => ({ asin: book.asin, title: book.title })); renderNativeChoices();
+      libraryBooks.forEach(book => $("native-library-books").append(element("li", "", (book.title || "Untitled document") + " — ASIN: " + book.asin + (nativeAsinSupported(book.asin) ? "" : " — Unsupported by the 10-ASCII-alphanumeric progress probe; selection disabled."))));
+      text("native-library-observed", "Observed at (server): " + data.observed_at);
+      show("native-library-details", libraryBooks.length > 0);
+      text("native-library-feedback", libraryBooks.length ? "Experimental first batch only — incomplete. Compatibility is unverified. Select a document to fill the ASIN; no progress is read automatically." : "No documents were returned by this method. This is not proof your Amazon library is empty. Experimental first batch only — incomplete; compatibility is unverified.");
+    } catch (e) {
+      if (g === generation && n === nativeGeneration && !(e instanceof StaleRequest)) text("native-library-feedback", "Amazon documents could not be loaded: " + (e.message || "Request failed.") + (libraryErrorCodes.has(e.libraryCode) ? " (" + e.libraryCode + (libraryDiagnosticStages.has(e.libraryStage) ? ", " + e.libraryStage : "") + (e.libraryCode === "native_library_unsupported_response" && e.libraryStage === "catalog_schema" && libraryDiagnosticReasons.has(e.libraryReason) ? ", " + e.libraryReason : "") + ")" : "") + " This is a load failure, not an empty library.");
+    } finally {
+      if (g === generation && n === nativeGeneration) { libraryBusy = false; setBusy(mutation); }
+    }
+  });
+  function confirmNativeMappings(books, n) {
+    if (n !== nativeGeneration) return;
+    confirmedNativeMappings = mappingChoices(books); renderNativeChoices();
+  }
+  function renderNativeResult(data, asin) {
+    // Never coerce an exact provider position through JavaScript Number or invent a locator.
+    if (!data || data.experimental !== true || data.read_only !== true || data.content_type !== "PDOC" || data.record_type !== "kindle.lpr" || typeof data.location !== "string" || !data.location.length || /[^0-9]/.test(data.location) || !["integer", "numeric_string"].includes(data.location_kind) || typeof data.observed_at !== "string" || !data.observed_at || (data.creation_time !== undefined && typeof data.creation_time !== "string")) throw new Error("Native progress response was not supported. No progress was written.");
+    text("native-result-asin", asin); text("native-location", data.location);
+    text("native-location-kind", data.location_kind); text("native-content-type", data.content_type); text("native-record-type", data.record_type);
+    text("native-creation-time", data.creation_time === undefined ? "Not supplied by provider." : data.creation_time);
+    text("native-observed-at", data.observed_at); show("native-result", true);
+  }
+  $("native-probe-form").addEventListener("submit", async e => {
+    e.preventDefault(); if (!csrf || mutation || nativeBusy || libraryBusy) return;
+    const asin = $("native-asin").value; clearNativeResult();
+    if (!nativeAsinSupported(asin)) { text("native-feedback", "Enter exactly 10 ASCII letters or digits for the PDOC ASIN."); return; }
+    const g = generation, n = nativeGeneration;
+    nativeBusy = true; setBusy(mutation); text("native-feedback", "Reading once with saved device credentials…");
+    try {
+      const data = await api("/api/connections/registration/progress", { method: "POST", body: JSON.stringify({ asin }) }, g, csrf, () => n === nativeGeneration);
+      guard(g); if (n !== nativeGeneration) return;
+      renderNativeResult(data, asin); text("native-feedback", "Experimental read completed. No progress was written.");
+    } catch (e) {
+      if (g === generation && n === nativeGeneration && !(e instanceof StaleRequest)) text("native-feedback", e.message || "Native progress could not be read.");
+    } finally {
+      if (g === generation && n === nativeGeneration) { nativeBusy = false; setBusy(mutation); }
+    }
   });
   function validateMappings(books) {
     if (!Array.isArray(books) || books.length > 100) throw new Error("Use at most 100 mappings.");
@@ -265,10 +393,11 @@
     setBusy(mutation);
   }
   async function loadMappings(g, reconcile = false) {
+    const n = nativeGeneration;
     try {
       const data = await api("/api/mappings", {}, g); guard(g); validateMappings(data.books);
       if (!reconcile) { mappingDraft = data.books.map(book => ({ id: book.id, asin: book.asin, kosync_document: book.kosync_document })); renderMappings(); }
-      mappingsLoaded = true; mappingUncertain = false;
+      mappingsLoaded = true; mappingUncertain = false; confirmNativeMappings(data.books, n);
       text("mappings-current", JSON.stringify({ books: data.books }, null, 2));
       text("mappings-message", reconcile ? "Saved list reloaded below. Your draft is unchanged. Compare it before choosing Save again; nothing is retried automatically." : "Mappings loaded. Saving replaces your entire list; an empty list removes all mappings.");
       setBusy(mutation);
@@ -283,15 +412,17 @@
     if (!auth || auth.mode !== "oidc" || !auth.mapping_management || !mappingsLoaded || mappingUncertain) return;
     runMutation("mappings-message", async g => {
       validateMappings(mappingDraft);
-      const body = JSON.stringify({ books: mappingDraft });
+      const body = JSON.stringify({ books: mappingDraft }), n = nativeGeneration;
       if (new TextEncoder().encode(body).length > 65536) throw new Error("Mappings exceed the 64 KiB request limit. Shorten IDs or use fewer rows.");
       try {
         await api("/api/mappings", { method: "PUT", body }, g); guard(g);
+        confirmNativeMappings(JSON.parse(body).books, n);
         text("mappings-current", body); text("mappings-message", "Mappings saved."); await refresh(g); guard(g);
       } catch (e) {
         guard(g);
         if (e.status !== 503) throw e;
         mappingUncertain = true; text("mappings-current", "");
+        confirmedNativeMappings = null; observedNativeMappings = []; renderNativeChoices();
         text("mappings-message", "Save outcome is uncertain. Checking the saved list before any retry; your draft is preserved.");
         await loadMappings(g, true); guard(g);
       }

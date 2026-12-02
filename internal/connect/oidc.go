@@ -173,13 +173,20 @@ func (h *OIDCHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.guard.ServeHTTP(w, r)
 		return
 	}
+	unauthorized := func() {
+		if path == "/api/connections/registration/library" {
+			libraryFailure(w, 401, "session_required", "Browser session required.")
+		} else {
+			fail(w, 401, "unauthorized")
+		}
+	}
 	if r.Header.Get("Authorization") != "" {
-		fail(w, 401, "unauthorized")
+		unauthorized()
 		return
 	}
 	cookie, e := r.Cookie(cookieName)
 	if e != nil {
-		fail(w, 401, "unauthorized")
+		unauthorized()
 		return
 	}
 	h.mu.Lock()
@@ -187,7 +194,7 @@ func (h *OIDCHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s, ok := h.sessions[cookie.Value]
 	h.mu.Unlock()
 	if !ok {
-		fail(w, 401, "unauthorized")
+		unauthorized()
 		return
 	}
 	if path == "/api/session" && r.Method == "GET" && r.RequestURI == path {
@@ -289,8 +296,9 @@ func (h *OIDCHandler) callback(w http.ResponseWriter, r *http.Request) {
 		bad()
 		return
 	}
+	// scope is ignored ancillary response metadata, never identity or authority.
 	for k, v := range q {
-		if len(v) != 1 || (k != "state" && k != "code" && k != "error" && k != "error_description" && k != "error_uri" && k != "iss") {
+		if len(v) != 1 || (k != "state" && k != "code" && k != "error" && k != "error_description" && k != "error_uri" && k != "iss" && k != "scope") {
 			bad()
 			return
 		}

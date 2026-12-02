@@ -188,7 +188,7 @@ func (s *tenantStore) open(entry tenantEntry) (*tenantRuntime, error) {
 	}
 	// Even an explicitly assigned legacy owner loads only existing vault state;
 	// OIDC never reads global provider environment credentials.
-	manager, e := connect.NewManager(vault, config.Credentials{}, connect.Factories{Amazon: s.deps.AmazonFactory, Kosync: s.deps.KosyncFactory, Clock: s.deps.Clock, Gate: s.gate})
+	manager, e := connect.NewManager(vault, config.Credentials{}, connect.Factories{Amazon: s.deps.AmazonFactory, Kosync: s.deps.KosyncFactory, Clock: s.deps.Clock, Gate: s.gate, LibraryDebug: s.deps.LibraryDebug, LibraryRaw: s.deps.LibraryRaw})
 	if e != nil {
 		return nil, e
 	}

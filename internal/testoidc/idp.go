@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"sync"
 	"testing"
@@ -71,7 +72,10 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 		p.counter++
 		code := "offline-code-" + strconv.Itoa(p.counter)
 		p.codes[code] = grant{q.Get("nonce"), q.Get("code_challenge"), q.Get("redirect_uri")}
-		http.Redirect(w, r, q.Get("redirect_uri")+"?state="+q.Get("state")+"&code="+code, 302)
+		// Match real authorization responses so every default TLS flow exercises
+		// ancillary scope metadata as well as the authorization-response issuer.
+		response := url.Values{"code": {code}, "iss": {p.Server.URL}, "scope": {q.Get("scope")}, "state": {q.Get("state")}}
+		http.Redirect(w, r, q.Get("redirect_uri")+"?"+response.Encode(), 302)
 	case "/token":
 		p.tokenCalls++
 		user, pass, ok := r.BasicAuth()

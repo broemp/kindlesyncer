@@ -200,6 +200,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.ContentLength > maxBody {
+		if r.URL.Path == "/api/connections/registration/library" {
+			libraryFailure(w, 400, "invalid_request", "Invalid request.")
+			return
+		}
+		if r.URL.Path == "/api/connections/registration/progress" {
+			nativeFailure(w, 400, "invalid_request", "Invalid request.")
+			return
+		}
 		fail(w, 413, "request body too large")
 		return
 	}
@@ -258,7 +266,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		methods = "GET PUT"
 	case "/api/connections/amazon", "/api/connections/kosync":
 		methods = "PUT DELETE"
-	case "/api/connections/amazon/test", "/api/connections/kosync/test", "/api/amazon/registration/start", "/api/amazon/registration/complete":
+	case "/api/connections/amazon/test", "/api/connections/kosync/test", "/api/amazon/registration/start", "/api/amazon/registration/complete", "/api/connections/registration/progress", "/api/connections/registration/library":
 		methods = "POST"
 	case "/api/amazon/registration":
 		methods = "DELETE"
@@ -272,11 +280,27 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	id, s, ok, bearer := h.authentication(r)
 	if !ok {
+		if path == "/api/connections/registration/library" {
+			libraryFailure(w, 401, "session_required", "Browser session required.")
+			return
+		}
+		if path == "/api/connections/registration/progress" {
+			nativeFailure(w, 401, "session_required", "Browser session required.")
+			return
+		}
 		fail(w, 401, "unauthorized")
 		return
 	}
 	mutation := r.Method != "GET"
 	if mutation && !bearer && (!h.sameOrigin(r) || !same(r.Header.Get("X-CSRF-Token"), s.csrf)) {
+		if path == "/api/connections/registration/library" {
+			libraryFailure(w, 403, "forbidden", "Same-origin CSRF validation required.")
+			return
+		}
+		if path == "/api/connections/registration/progress" {
+			nativeFailure(w, 403, "forbidden", "Same-origin CSRF validation required.")
+			return
+		}
 		fail(w, 403, "same-origin CSRF validation required")
 		return
 	}
@@ -340,6 +364,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.manager == nil {
 		fail(w, 503, "connection management unavailable")
+		return
+	}
+	if path == "/api/connections/registration/library" {
+		h.nativeLibrary(w, r, id, bearer)
+		return
+	}
+	if path == "/api/connections/registration/progress" {
+		h.nativeProgress(w, r, id, bearer)
 		return
 	}
 	if strings.HasPrefix(path, "/api/amazon/registration") {

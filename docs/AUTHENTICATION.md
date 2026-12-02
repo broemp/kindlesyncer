@@ -1,6 +1,10 @@
 # OIDC authentication and per-user state
 
-> The backend and UI are implemented. Independent tests, real Chromium mock-IdP login, focused backend/UI boundary review and an isolated scratch-image health smoke passed. Actual provider/client configuration and an explicit legacy-owner decision are still required before live activation. This feature work has not changed production authentication or Authelia configuration.
+> OIDC is now enabled on Artemis: https://kindlesyncer.broe.me uses issuer https://auth.broe.me and client kindlesyncer. The verified image and Authelia client are installed. The user has confirmed successful live SSO and device registration. Explicit legacy-owner assignment remains separate; old data is preserved and first login cannot claim it. Independent tests/browser/scoped review and deployment/restart checks passed.
+
+## Callback interoperability and retrying
+
+The deployed callback handler accepts Authelia's singleton `scope` field as ignored metadata; it never determines identity or grants permissions. The first live attempt exposed this previously over-strict allowlist; the fix now has production-shaped code/iss/scope/state TLS and browser regression coverage. All security checks, duplicate rejection and bounds remain. For a fresh attempt, navigate to **https://kindlesyncer.broe.me/** and choose **Sign in with SSO**. Do not reload/replay the failed callback URL: the controlled app restart invalidated its pending flow. No password, token, callback URL or subject should be posted in chat.
 
 ## What OIDC does—and does not do
 
@@ -17,13 +21,13 @@ Provider tokens are discarded after login. Local logout clears the app session a
 
 ## Application configuration
 
-Application settings (live activation requires your actual provider/client configuration):
+Installed Artemis application settings (secret values and owner subject are intentionally omitted):
 
 ```text
 KINDLESYNCER_AUTH_MODE=oidc
 KINDLESYNCER_PUBLIC_ORIGIN=https://kindlesyncer.broe.me
-KINDLESYNCER_OIDC_ISSUER=https://YOUR-AUTHELIA-HOST
-KINDLESYNCER_OIDC_CLIENT_ID=kindlesyncer-example-client-id
+KINDLESYNCER_OIDC_ISSUER=https://auth.broe.me
+KINDLESYNCER_OIDC_CLIENT_ID=kindlesyncer
 KINDLESYNCER_OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc-client-secret
 # Optional: exact verified owner subject; leave unset to keep legacy state unassigned.
 # KINDLESYNCER_OIDC_LEGACY_OWNER_SUBJECT=<PRIVATE_VERIFIED_SUBJECT>
@@ -51,7 +55,7 @@ This is an addition to an **already configured** Authelia OIDC provider, not its
 identity_providers:
   oidc:
     clients:
-      - client_id: 'kindlesyncer-example-client-id'
+      - client_id: 'kindlesyncer'
         client_name: 'KindleSyncer'
         client_secret: '<SUPPORTED_DIGEST_OF_THE_CLIENT_SECRET>'
         public: false
@@ -83,9 +87,9 @@ New principals use private opaque user directories, separate observation databas
 
 ## Acceptance before activation
 
-Independent execution passed116 top-level tests+290 subtests, race/vet/module verification, static amd64+arm64 builds and UI handlers. Real Chromium used cross-site HTTPS localhost/127.0.0.1 fixtures: three signed A→B→A callbacks sent the Lax flow cookie, withheld the Strict app cookie, revoked the rotated session, kept mappings isolated and cleared state on logout. The OIDC candidate image built with actual Go1.27.4, remains scratch/static, and passed a network-none dummy legacy health smoke; it was not deployed. Actual Authelia configuration/admission and live activation remain separate. OIDC endpoint and redirect validation requires HTTPS; no insecure production test mode was added.
+Independent execution passed116 top-level tests+290 subtests, race/vet/module verification, static amd64+arm64 builds and UI handlers. Real Chromium used cross-site HTTPS localhost/127.0.0.1 fixtures: three signed A→B→A callbacks sent the Lax flow cookie, withheld the Strict app cookie, revoked the rotated session, kept mappings isolated and cleared state on logout. The OIDC candidate image built with actual Go1.27.4, remains scratch/static, and passed a network-none dummy legacy health smoke before deployment. It was then deployed with verified Authelia discovery/client configuration, OIDC metadata, correct issuer redirect, secure flow cookie, unauthenticated API rejection, private-only routing and restart persistence. Actual user login/MFA eligibility and explicit legacy-owner assignment remain separate. OIDC endpoint and redirect validation requires HTTPS; no insecure production test mode was added.
 
-For continued acceptance, use a controlled mock IdP and synthetic users. Verify successful browser callback plus state/cookie/nonce/issuer/audience/azp/signature/expiry/replay failures; fresh sessions, CSRF/Origin/logout; two-user connections/mappings/DB/jobs isolation, copied-vault decryption refusal, restart persistence, bounds and explicit owner/non-owner behavior. No real Amazon/kosync calls or credentials are required. A live provider setup is a separate operational step after configuration is supplied.
+For continued acceptance, use a controlled mock IdP and synthetic users. Verify successful browser callback plus state/cookie/nonce/issuer/audience/azp/signature/expiry/replay failures; fresh sessions, CSRF/Origin/logout; two-user connections/mappings/DB/jobs isolation, copied-vault decryption refusal, restart persistence, bounds and explicit owner/non-owner behavior. No real Amazon/kosync calls or credentials are required. The live Authelia client is now configured, installed-version validated and reachable; user sign-in/MFA/token exchange remain human verification. Deployment did not sign in, create principals or assign old credentials.
 
 ## References
 
