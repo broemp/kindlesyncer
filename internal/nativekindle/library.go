@@ -223,7 +223,8 @@ func csrfParseBounds(s string) bool {
 		}
 		inWord = word
 	}
-	return words <= 512 && punctuation <= 512 && opening <= 128
+	// Keep a fixed grammar-work bound while allowing punctuation-heavy scripts.
+	return words <= 512 && punctuation <= 1024 && opening <= 128
 }
 
 // Always append the disable option last, even if a test supplies a loader.

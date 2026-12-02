@@ -1,12 +1,16 @@
 # Verified Artemis deployment
 
-## Last deployment and pending delivery
+## Current deployment and pending correction
+
+Commit `2a7531c0d1ecad4140095cee8b890374f945ddf1` is deployed in healthy image `sha256:e1b1421ffee88c7d696ebffae81dcf92748050334065f5cfa5ad4b780be4df11`. Both debug environment settings and the raw tmpfs are absent. The deployed 512-punctuation cap rejects the observed catalog page. The local correction to 1,024 passed a controlled full-client catalog read but is not yet shipped or deployed; server/UI confirmation remains after rollout. GitHub delivery and subsequent deployment are authorized. Further provider or credential calls require authorization.
+
+## Historical raw-capture deployment
 
 Image `sha256:362dea1f123fc0e82c0b2acf4c9ae1e4d7bb28552f1b575505c9c2b56a6aa3d7`, tag `kindlesyncer:catalog-raw-validation-mxqahho1`, was observed healthy (12,418,216 bytes, Go1.27.4; 40-input manifest `8619dd8b926c406f105e6890e2ed8487ad8d9ad0ec654ede2fe0e866ad194a14`). Runtime auth/assets/health checks and synthetic live-tmpfs archive/filter passed. The RAW deadline configured for that rollout expired at `2026-12-01T20:10:19Z` without renewal. No production capture or provider action was performed in the rollout. Prior image `99142e…` is historical.
 
 Only the Compose image, raw deadline and dedicated private tmpfs changed. Protected contents and all recorded security fields and xattrs matched except **exactly three forward read-atime advances**: admin.env and two tenant credentials/registry paths. The technical owner explicitly accepted this one-time cutover exception, not a blanket relaxation; admin.env was not edited and no state or atimes were restored. Authelia, routes and the `json-file` 10m × 3 logging configuration remained unchanged. Source review closed conditionally: non-atomic check/unlink risk is accepted, not fixed, relying on the verified exclusive namespace and read-only operator conditions in [operations](OPERATIONS.md#temporary-catalog-diagnostics).
 
-The corrected AST/catalog source is not yet deployed. GitHub delivery and subsequent deployment are authorized but remain pending; a fresh delivery build is required, and the planned rollout leaves the raw environment and mount off. A historical token-only request returned 84 root-success items, but the current full client is live-unverified. Do not perform provider or credential tests until the human's revocation status is resolved. See [chooser guide](AMAZON_DOCUMENTS.md) and [validation](VALIDATION.md).
+This historical raw window expired; see the current deployment above and [chooser guide](AMAZON_DOCUMENTS.md).
 
 ## Historical image: manual native PDOC probe
 

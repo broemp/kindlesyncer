@@ -37,7 +37,7 @@ func TestLibraryASTBounds(t *testing.T) {
 	for _, s := range []string{
 		strings.Repeat("a", 32<<10+1),
 		strings.Repeat("a ", 513),
-		strings.Repeat("!", 513),
+		strings.Repeat("!", 1025),
 		strings.Repeat("(", 129),
 		strings.Repeat("é ", 513),
 		strings.Repeat("if\u2028", 513),
@@ -57,6 +57,24 @@ func TestLibraryASTBounds(t *testing.T) {
 	large := `<script>/*` + strings.Repeat("a", 30<<10) + `*/var csrfToken="global-token";</script>`
 	if _, err := selectLibraryCSRF(strings.Repeat(large, 5)); err == nil {
 		t.Fatal("aggregate candidate bytes accepted")
+	}
+}
+
+func TestLibraryPunctuationHeavyCandidate(t *testing.T) {
+	// Synthetic comment reproduces the observed punctuation budget class;
+	// it contains no provider text or values.
+	page := `<script>/*` + strings.Repeat("!", 798) + `*/var csrfToken="synthetic-token";</script>`
+	got, err := selectLibraryCSRF(page)
+	if err != nil || got != "synthetic-token" {
+		t.Fatal("bounded punctuation-heavy candidate rejected")
+	}
+	// Exercise the parser at the upper bound with a deeply chained unary expression.
+	unary := strings.Repeat("!", 1023) + "x;"
+	if !csrfParseBounds(unary) {
+		t.Fatal("upper-bound expression rejected")
+	}
+	if _, err := csrfParse(unary); err != nil {
+		t.Fatal("bounded unary expression rejected")
 	}
 }
 

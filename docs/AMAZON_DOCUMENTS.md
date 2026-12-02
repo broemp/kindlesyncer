@@ -1,6 +1,6 @@
 # Experimental Amazon document chooser
 
-**Status:** the last deployed image is `362dea1f…`; the corrected source is not yet deployed. A historical token-only request returned 84 root-success items, while an earlier full-client handler failed at the CSRF page. The current AST-based full client is **live-unverified**; neither observation proves a complete account library. No provider or credential tests should occur until the human's revocation status is resolved. See [status](STATUS.md) and [research](research/amazon-library-discovery.md).
+**Status:** deployed commit `2a7531c…` retains a limit that rejects the observed catalog page. The corrected source is not yet deployed. A controlled local test of the patched full client succeeded through all three provider steps and returned a validated nonempty catalog, with `experimental: true` and `complete: false`. This does not establish a complete library, purchased-book support or server/UI end-to-end success. The completed test does not authorize further provider or credential calls. See [status](STATUS.md) and [research](research/amazon-library-discovery.md).
 
 The candidate parses bounded static classic inline scripts to identify the top-level `var csrfToken`, rather than a generic component token. Pinned Goja is used for parsing only, with source-map loading disabled: no JavaScript engine or evaluation runs. Catalog parsing accepts root explicit true with the exact wrapper and nonempty valid items despite nested false; this overrides only that nested flag. Other failure/status fields, root false, item validity and empty-result guards remain enforced. Results remain experimental and always incomplete.
 
@@ -11,7 +11,7 @@ The candidate parses bounded static classic inline scripts to identify the top-l
 3. Choose a supported document or saved mapping to fill the ASIN field. Selection does not read progress. Unsupported identifiers are displayed intact but disabled, not truncated or guessed. Manual entry of a 10-ASCII-alphanumeric ASIN remains available.
 4. Separately click **Read native progress (experimental)** to attempt a read; see the [probe guide](NATIVE_PROGRESS_PROBE.md).
 
-Raw capture is default off and includes secrets; it requires explicit bounded operator enablement and one-attempt human consent. The historical window expired and will not automatically renew. The planned rollout leaves the raw environment and mount off. Do not conduct provider or credential tests until the human's revocation status is resolved. See [operations](OPERATIONS.md#temporary-catalog-diagnostics).
+Raw capture is default off and includes secrets; it requires explicit bounded operator enablement and one-attempt human consent. The historical window expired and will not automatically renew. The planned rollout leaves the raw environment and mount off. Further provider or credential tests require separate authorization. See [operations](OPERATIONS.md#temporary-catalog-diagnostics).
 
 Every catalog result is potentially incomplete, even a recognized empty batch: it does not prove the account has no documents. Failure is distinct from an empty result. The action does not automatically request progress, re-register, connect Cloud Reader, download content, write progress, convert positions or sync. No request is made automatically on startup, login or rendering.
 
